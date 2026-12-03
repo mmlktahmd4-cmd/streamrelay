@@ -291,6 +291,10 @@ export function getAllowedOrigins() {
 
 export function isOriginAllowed(origin) {
   if (!origin) return true;
+  // تطبيقات الشاشات (سامسونج Tizen / LG webOS) تُفتح من ملفات داخل الجهاز فيصل Origin بقيمة
+  // "null" أو file:// — بدونها يُرفض الطلب التمهيدي (OPTIONS) فلا يستطيع التطبيق الدخول.
+  // آمن: اللوحة تعتمد رمز Bearer في الترويسة لا الكوكيز، فلا شيء يُقرأ دون الرمز.
+  if (origin === 'null' || origin.startsWith('file://') || origin.startsWith('app://')) return true;
   if (getAllowedOrigins().includes(origin)) return true;
 
   try {

@@ -1,0 +1,5 @@
+config.js
+*.wgt
+.buildResult/
+tools/shot.png
+tools/node_modules/

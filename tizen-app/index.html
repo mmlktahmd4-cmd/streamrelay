@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>StreamRelay</title>
+<style>
+  :root { --bg:#0B1220; --s1:#111A2E; --s2:#1B2540; --teal:#14B8A6; --text:#E5EAF3; --dim:#94A3B8; --red:#E11D48; }
+  html, body { margin:0; width:1920px; height:1080px; overflow:hidden; background:#000; color:var(--text);
+    font-family: "SamsungOneArabic", "SamsungOne", "Noto Sans Arabic", Arial, sans-serif; }
+  video { position:absolute; top:0; left:0; width:1920px; height:1080px; background:#000; object-fit:contain; }
+  video.fit-cover { object-fit:cover; }
+  video.fit-fill { object-fit:fill; }
+
+  /* القائمة: عمودان — الأقسام يميناً والقنوات بجانبها */
+  #list { position:absolute; top:0; right:0; width:1240px; height:1080px; background:rgba(11,18,32,.95);
+    box-shadow:-20px 0 60px rgba(0,0,0,.6); transition:transform .18s ease-out; display:flex; flex-direction:column; }
+  #list.hidden { transform:translateX(1300px); }
+  #list header { padding:30px 40px 18px; display:flex; align-items:center; border-bottom:2px solid var(--s2); }
+  #logo { width:56px; height:56px; border-radius:14px; background:linear-gradient(135deg,var(--teal),#0D9488);
+    display:flex; align-items:center; justify-content:center; margin-left:18px; }
+  #logo:after { content:""; border-style:solid; border-width:14px 0 14px 22px; border-color:transparent transparent transparent #fff; margin-left:6px; }
+  #list h1 { margin:0; font-size:36px; }
+  #count { color:var(--dim); font-size:22px; margin-top:4px; }
+
+  #cols { flex:1; display:flex; flex-direction:row; min-height:0; }
+  .col { display:flex; flex-direction:column; min-height:0; }
+  #catcol { width:440px; flex:none; background:rgba(17,26,46,.9); border-left:2px solid var(--s2); }
+  #chcol { flex:1; }
+  .coltitle { padding:16px 28px; font-size:24px; color:var(--dim); border-bottom:2px solid var(--s2);
+    white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .coltitle b { color:var(--text); font-size:28px; }
+  .col.active .coltitle { color:var(--teal); }
+  .items { flex:1; overflow:hidden; position:relative; padding:10px 0; }
+  .track { position:absolute; left:0; right:0; transition:top .12s ease-out; }
+
+  .item { height:80px; margin:6px 18px; padding:0 20px; border-radius:16px; display:flex; align-items:center;
+    font-size:29px; white-space:nowrap; overflow:hidden; border:3px solid transparent; }
+  .item .num { width:66px; color:var(--dim); font-size:23px; text-align:center; flex:none; margin-left:16px; }
+  .item .name { overflow:hidden; text-overflow:ellipsis; flex:1; }
+  .item .tag { flex:none; font-size:19px; padding:2px 12px; border-radius:8px; background:var(--s2); color:var(--dim); margin-right:12px; }
+  .item.playing .name { color:var(--teal); font-weight:bold; }
+  .item.playing .num:before { content:"▶ "; color:var(--teal); }
+
+  .cat { height:68px; margin:5px 14px; padding:0 18px; border-radius:14px; display:flex; align-items:center;
+    font-size:25px; white-space:nowrap; overflow:hidden; border:3px solid transparent; color:var(--dim); }
+  .cat .cnum { width:46px; flex:none; font-size:20px; color:var(--dim); text-align:center; margin-left:10px; }
+  .cat .name { overflow:hidden; text-overflow:ellipsis; flex:1; }
+  .cat .cnt { font-size:20px; color:var(--dim); margin-right:12px; flex:none; }
+  .cat.sel { background:var(--s2); color:var(--text); }
+  .cat.playing .name:before { content:"● "; color:var(--teal); }
+  .msg { margin:40px 30px; font-size:28px; color:var(--dim); line-height:1.6; text-align:center; white-space:normal; }
+
+  /* الإطار الفيروزي = مكان التحكم الحالي */
+  .col.active .item.focus, .col.active .cat.sel { border-color:var(--teal); background:var(--s2); }
+  #chcol:not(.active) .item.focus { background:rgba(27,37,64,.6); }
+
+  #list footer { padding:16px 34px 26px; color:var(--dim); font-size:21px; line-height:1.7; border-top:2px solid var(--s2); }
+  .key { display:inline-block; min-width:26px; padding:0 8px; border-radius:6px; background:var(--s2); color:var(--text); text-align:center; }
+
+  /* شريط اسم القناة عند التبديل */
+  #banner { position:absolute; left:60px; bottom:70px; padding:22px 34px; border-radius:20px; background:rgba(11,18,32,.88);
+    display:flex; align-items:center; transition:opacity .25s; }
+  #banner.hidden { opacity:0; }
+  #bnum { font-size:56px; font-weight:bold; color:var(--teal); min-width:90px; text-align:center; margin-left:26px; }
+  #bname { font-size:40px; font-weight:bold; }
+  #bstate { font-size:24px; color:var(--dim); margin-top:6px; }
+
+  /* حالة التحميل/الخطأ وسط الشاشة */
+  #status { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); padding:30px 46px; border-radius:22px;
+    background:rgba(0,0,0,.72); font-size:32px; text-align:center; display:flex; align-items:center; max-width:1400px; }
+  #status.hidden { display:none; }
+  .spin { width:46px; height:46px; border:6px solid rgba(255,255,255,.2); border-top-color:var(--teal); border-radius:50%;
+    animation:spin .9s linear infinite; flex:none; margin-left:24px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  #digits { position:absolute; top:60px; left:70px; font-size:90px; font-weight:bold; color:#fff; text-shadow:0 4px 20px #000; }
+  #toast { position:absolute; top:60px; left:50%; transform:translateX(-50%); padding:18px 36px; border-radius:16px;
+    background:rgba(11,18,32,.92); font-size:30px; }
+  .gone { display:none; }
+</style>
+</head>
+<body>
+<video id="v" autoplay></video>
+
+<div id="banner" class="hidden">
+  <div id="bnum"></div>
+  <div><div id="bname"></div><div id="bstate"></div></div>
+</div>
+
+<div id="status" class="hidden"><div class="spin" id="spin"></div><div id="stext"></div></div>
+<div id="digits" class="gone"></div>
+<div id="toast" class="gone"></div>
+
+<div id="list">
+  <header>
+    <div id="logo"></div>
+    <div><h1 id="apptitle">StreamRelay</h1><div id="count"></div></div>
+  </header>
+  <div id="cols">
+    <div class="col" id="catcol">
+      <div class="coltitle">الأقسام</div>
+      <div class="items" id="catitems"><div class="track" id="cattrack"></div></div>
+    </div>
+    <div class="col active" id="chcol">
+      <div class="coltitle" id="chtitle"></div>
+      <div class="items" id="items"><div class="track" id="track"></div></div>
+    </div>
+  </div>
+  <footer>
+    <span class="key">▶</span> إلى الأقسام &nbsp; <span class="key">◀</span> إلى القنوات &nbsp; <span class="key">▲▼</span> تنقّل &nbsp; <span class="key">OK</span> تشغيل &nbsp; <span class="key">رجوع</span> إخفاء<br>
+    <span class="key">CH ±</span> القناة التالية/السابقة &nbsp; <span class="key">0-9</span> رقم القناة &nbsp;
+    <span class="key" style="background:#CA8A04">الأصفر</span> نسبة العرض: <b id="fitname"></b>
+  </footer>
+</div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
