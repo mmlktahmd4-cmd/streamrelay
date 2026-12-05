@@ -5,7 +5,9 @@ import * as serverRestart from '../services/server-restart.service.js';
 import { getPublicUrls } from '../services/public-url.service.js';
 import { getOnlineViewersCount, getOnlineViewers } from '../services/online-presence.service.js';
 import { getSiteConfig, saveSiteConfig } from '../services/site-config.service.js';
-import { getBranding, saveBranding } from '../services/branding.service.js';
+import {
+  getBranding, saveBranding, saveOverlayLogo, deleteOverlayLogo, getOverlayLogo, OVERLAY_MAX_BYTES,
+} from '../services/branding.service.js';
 import { getStreamingConfig, saveStreamingConfig } from '../services/streaming-config.service.js';
 import { getClusterSummary } from '../services/server.service.js';
 import { getBandwidthStats } from '../services/bandwidth.service.js';
@@ -34,6 +36,18 @@ export default async function systemRoutes(fastify) {
   }));
 
   fastify.get('/branding', async () => getBranding());
+
+  // صورة الشعار فوق البث — عامة لأن وسم <img> في المشغّلات لا يرسل توكن.
+  // الرابط فيه رقم نسخة (?v=) فنسمح بكاش طويل؛ رفع شعار جديد يغيّر الرابط.
+  fastify.get('/branding/overlay-logo', async (request, reply) => {
+    const logo = await getOverlayLogo();
+    if (!logo) return reply.status(404).send({ error: 'لا يوجد شعار' });
+    reply.header('Content-Type', logo.mime);
+    reply.header('Cache-Control', request.query?.v ? 'public, max-age=31536000, immutable' : 'no-cache');
+    reply.header('Access-Control-Allow-Origin', '*');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    return reply.send(logo.buffer);
+  });
 
   // معلومات تطبيق الأندرويد (عام — تستخدمه صفحة المشاهدة لإظهار زر التحميل)
   fastify.get('/app/info', async () => {
@@ -214,6 +228,33 @@ export default async function systemRoutes(fastify) {
     protectedRoutes.put('/settings/branding', {
       preHandler: [requireMinRole('admin'), validate(brandingSettingsSchema)],
     }, async (request) => saveBranding(request.body));
+
+    // رفع شعار البث (ملف واحد باسم الحقل file). نقرأ حتى 1MB فقط ثم نرفض — لا نحمّل ملفاً ضخماً للذاكرة.
+    protectedRoutes.post('/settings/branding/overlay-logo', {
+      preHandler: [requireMinRole('admin')],
+    }, async (request, reply) => {
+      try {
+        const part = await request.file();
+        if (!part) return reply.status(400).send({ error: 'اختر صورة الشعار أولاً' });
+        const chunks = [];
+        let total = 0;
+        for await (const chunk of part.file) {
+          total += chunk.length;
+          if (total > OVERLAY_MAX_BYTES) {
+            part.file.resume();
+            return reply.status(413).send({ error: 'حجم الشعار أكبر من 1 ميغابايت — صغّره ثم أعد الرفع' });
+          }
+          chunks.push(chunk);
+        }
+        return await saveOverlayLogo(Buffer.concat(chunks));
+      } catch (err) {
+        return reply.status(400).send({ error: err.message || 'تعذّر رفع الشعار' });
+      }
+    });
+
+    protectedRoutes.delete('/settings/branding/overlay-logo', {
+      preHandler: [requireMinRole('admin')],
+    }, async () => deleteOverlayLogo());
 
     // إعدادات البث (البث متعدد الجودات ABR) — قراءة/تحديث بزرّ من اللوحة
     protectedRoutes.get('/settings/streaming', {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Hls from 'hls.js';
 import { Maximize, Minimize } from 'lucide-react';
+import StreamOverlay from './StreamOverlay';
 
 function levelLabel(level) {
   if (!level) return '';
@@ -248,6 +249,9 @@ export default function HlsPlayer({ src, autoPlay = true, onDemand = false, star
     <div ref={rootRef} className={isFullscreen ? 'w-full h-full flex flex-col bg-black' : 'w-full'}>
       <div className={isFullscreen ? 'relative flex-1 min-h-0 bg-black' : 'relative w-full bg-black aspect-video min-h-[12rem]'}>
         <video ref={videoRef} controls className="absolute inset-0 w-full h-full object-contain bg-black" playsInline />
+
+        {/* شعار البث من إعدادات اللوحة — طبقة فوق الفيديو بلا أي ترميز على السيرفر */}
+        <StreamOverlay />
 
         {waiting && !error && (
           <div className="absolute inset-0 flex items-center justify-center bg-black/75 text-slate-200 text-sm px-4 text-center">

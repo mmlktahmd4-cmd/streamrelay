@@ -6,6 +6,7 @@ import {
   saveStreamingSettings,
 } from '../api/client';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
+import OverlaySettings from '../components/OverlaySettings';
 import { Settings as SettingsIcon, RotateCcw, LayoutGrid, Image, List, Rows3, Check, Gauge, FolderTree } from 'lucide-react';
 
 const DEFAULTS = {
@@ -14,6 +15,15 @@ const DEFAULTS = {
   live_watch_notice: 'أنت تشاهد عبر البث الداخلي على شبكة السيرفر',
   vod_watch_notice: 'تشغيل فيلم من السيرفر المحلي',
   viewer_layout: 'grid',
+};
+
+// إعدادات شعار البث — منفصلة عن النصوص حتى لا يمسحها زر «استعادة الافتراضي»
+const OVERLAY_DEFAULTS = {
+  overlay_enabled: false,
+  overlay_position: 'top-right',
+  overlay_size: 12,
+  overlay_opacity: 85,
+  overlay_url: '',
 };
 
 const LAYOUT_OPTIONS = [
@@ -28,7 +38,7 @@ export default function Settings() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
-  const [form, setForm] = useState(DEFAULTS);
+  const [form, setForm] = useState({ ...DEFAULTS, ...OVERLAY_DEFAULTS });
   const [abrEnabled, setAbrEnabled] = useState(false);
   const [abrSaving, setAbrSaving] = useState(false);
   const [abrMessage, setAbrMessage] = useState('');
@@ -36,7 +46,7 @@ export default function Settings() {
   const loadSettings = async () => {
     try {
       const { data } = await getBrandingSettings();
-      setForm({ ...DEFAULTS, ...data });
+      setForm({ ...DEFAULTS, ...OVERLAY_DEFAULTS, ...data });
     } catch { /* ignore */ }
     try {
       const { data } = await getStreamingSettings();
@@ -69,7 +79,7 @@ export default function Settings() {
     setMessage('جاري الحفظ...');
     try {
       const { data } = await saveBrandingSettings(form);
-      setForm({ ...DEFAULTS, ...data });
+      setForm({ ...DEFAULTS, ...OVERLAY_DEFAULTS, ...data });
       setMessage('تم حفظ الإعدادات — ستظهر في بوابة المشاهدة');
     } catch (err) {
       setMessage(err.response?.data?.error || 'تعذّر حفظ الإعدادات');
@@ -78,7 +88,7 @@ export default function Settings() {
   };
 
   const handleReset = () => {
-    setForm(DEFAULTS);
+    setForm((prev) => ({ ...prev, ...DEFAULTS }));
     setMessage('تمت استعادة النصوص الافتراضية — اضغط «حفظ» لتطبيقها');
   };
 
@@ -194,6 +204,8 @@ export default function Settings() {
           </p>
         )}
       </form>
+
+      <OverlaySettings form={form} setForm={setForm} />
 
       <div className="card mt-6">
         <h2 className="font-bold text-slate-800 flex items-center gap-2">

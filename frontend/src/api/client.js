@@ -349,6 +349,20 @@ export const getAppDownloadUrl = () => `${API_BASE}/app/download`;
 export const getBrandingSettings = () => api.get('/settings/branding');
 export const saveBrandingSettings = (data) => api.put('/settings/branding', data);
 
+// شعار فوق البث — رفع صورة (multipart) وحذفها، ورابط عرضها في المشغّلات
+export const uploadOverlayLogo = (file) => {
+  const form = new FormData();
+  form.append('file', file, file.name || 'logo.png');
+  return api.post('/settings/branding/overlay-logo', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+};
+export const deleteOverlayLogo = () => api.delete('/settings/branding/overlay-logo');
+// السيرفر يُرجع رابطاً نسبياً (/api/...) — نبنيه على أساس عنوان الـAPI الفعلي للواجهة
+export const overlayLogoSrc = (url) => {
+  if (!url) return '';
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${API_BASE}${url.replace(/^\/api/, '')}`;
+};
+
 export const getStreamingSettings = () => api.get('/settings/streaming');
 export const saveStreamingSettings = (data) => api.put('/settings/streaming', data);
 
