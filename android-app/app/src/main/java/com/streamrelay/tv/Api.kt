@@ -65,6 +65,17 @@ data class Category(val id: String, val name: String, val sectionType: String, v
 
 data class Branding(val appTitle: String, val tagline: String, val liveNotice: String, val vodNotice: String)
 
+/** شعار فوق البث من إعدادات اللوحة — طبقة عرض فوق المشغّل (لا ترميز على السيرفر) */
+data class StreamOverlay(
+    val enabled: Boolean,
+    val position: String,   // top-right | top-left | bottom-right | bottom-left
+    val sizePercent: Int,   // عرض الشعار كنسبة من عرض الفيديو
+    val opacity: Int,       // 10..100
+    val url: String,        // رابط نسبي من اللوحة (/api/branding/overlay-logo?v=…)
+) {
+    val visible: Boolean get() = enabled && url.isNotBlank()
+}
+
 data class Playback(
     val url: String,
     val type: String,      // live | vod
@@ -79,6 +90,8 @@ data class Playback(
 object HomeCache {
     @Volatile var channels: List<Channel> = emptyList()
     @Volatile var categories: List<Category> = emptyList()
+    /** آخر إعدادات شعار البث — يظهر فوراً عند فتح قناة ثم يتحدّث من اللوحة */
+    @Volatile var overlay: StreamOverlay? = null
 }
 
 /* ───────────── عميل API ───────────── */
@@ -250,6 +263,18 @@ object Api {
             tagline = j.str("app_tagline"),
             liveNotice = j.str("live_watch_notice"),
             vodNotice = j.str("vod_watch_notice"),
+        )
+    }
+
+    /** إعدادات شعار البث — نفس /branding العام الذي تقرؤه بوابة الويب */
+    suspend fun streamOverlay(): StreamOverlay {
+        val j = JSONObject(request("GET", "/branding", auth = false))
+        return StreamOverlay(
+            enabled = j.bool("overlay_enabled"),
+            position = j.str("overlay_position").ifBlank { "top-right" },
+            sizePercent = j.optInt("overlay_size", 12).coerceIn(4, 40),
+            opacity = j.optInt("overlay_opacity", 85).coerceIn(10, 100),
+            url = j.str("overlay_url"),
         )
     }
 

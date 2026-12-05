@@ -77,8 +77,13 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.absolutePadding
+import androidx.compose.ui.AbsoluteAlignment
 import com.streamrelay.tv.Api
 import com.streamrelay.tv.ApiException
+import com.streamrelay.tv.HomeCache
+import com.streamrelay.tv.StreamOverlay
 import com.streamrelay.tv.Channel
 import com.streamrelay.tv.Playback
 import com.streamrelay.tv.player.PlaybackResolver
@@ -117,6 +122,11 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
     // نسبة العرض في ملء الشاشة (تُحفظ): 0 ملاءمة، 1 ملء الشاشة، 2 تمديد
     var fitMode by remember { mutableIntStateOf(Api.prefs.videoFit) }
     var fitHint by remember { mutableStateOf("") }
+    // شعار البث من إعدادات اللوحة — يظهر فوراً من الكاش ثم يتحدّث عند كل فتح للمشغّل
+    var overlay by remember { mutableStateOf(HomeCache.overlay) }
+    LaunchedEffect(Unit) {
+        runCatching { Api.streamOverlay() }.getOrNull()?.let { overlay = it; HomeCache.overlay = it }
+    }
     val applyFit: (Int) -> Unit = { m ->
         fitMode = m
         Api.prefs.videoFit = m
@@ -398,6 +408,11 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
                 modifier = Modifier.fillMaxSize(),
             )
 
+            // ── شعار البث فوق الفيديو (من إعدادات اللوحة) — لا يلتقط اللمس فيبقى التحكم كما هو ──
+            overlay?.takeIf { it.visible }?.let { ov ->
+                Api.imageUrl(ov.url)?.let { logo -> StreamOverlayLayer(logo, ov) }
+            }
+
             // ── الشريط العلوي فوق الفيديو (يظهر مع أدوات التحكم) ──
             if (controlsVisible || error.isNotBlank()) {
                 Row(
@@ -596,5 +611,41 @@ private fun PlaylistRow(ch: Channel, selected: Boolean, onClick: () -> Unit) {
                 color = if (selected) Teal else TextDim, fontSize = 12.sp,
             )
         }
+    }
+}
+
+/**
+ * شعار البث فوق الفيديو بنفس قواعد بوابة الويب: العرض نسبة من عرض الفيديو، والهامش
+ * 3% من الجانب و4% (أعلى) أو 6% (أسفل). AbsoluteAlignment لأن الواجهة RTL: «أعلى اليمين»
+ * يجب أن يبقى يميناً فعلاً لا أن ينقلب يساراً.
+ */
+@Composable
+private fun StreamOverlayLayer(url: String, ov: StreamOverlay) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val top = ov.position.startsWith("top")
+        val right = ov.position.endsWith("right")
+        val side = maxWidth * 0.03f
+        val vertical = maxHeight * (if (top) 0.04f else 0.06f)
+        val align = when {
+            top && right -> AbsoluteAlignment.TopRight
+            top -> AbsoluteAlignment.TopLeft
+            right -> AbsoluteAlignment.BottomRight
+            else -> AbsoluteAlignment.BottomLeft
+        }
+        AsyncImage(
+            model = url,
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            alpha = ov.opacity / 100f,
+            modifier = Modifier
+                .align(align)
+                .absolutePadding(
+                    left = if (right) 0.dp else side,
+                    right = if (right) side else 0.dp,
+                    top = if (top) vertical else 0.dp,
+                    bottom = if (top) 0.dp else vertical,
+                )
+                .width(maxWidth * (ov.sizePercent / 100f)),
+        )
     }
 }

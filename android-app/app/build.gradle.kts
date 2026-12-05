@@ -22,8 +22,8 @@ android {
         applicationId = "com.streamrelay.tv"
         minSdk = 26
         targetSdk = 34
-        versionCode = 222
-        versionName = "2.2.2"
+        versionCode = 230
+        versionName = "2.3.0"
     }
 
     signingConfigs {

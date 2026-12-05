@@ -3,3 +3,5 @@ config.js
 .buildResult/
 tools/shot.png
 tools/node_modules/
+tools/overlay-shot.png
+tools/trimmed-logo.png

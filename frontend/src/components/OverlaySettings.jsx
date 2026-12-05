@@ -14,6 +14,60 @@ const POSITIONS = [
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const MAX_BYTES = 1024 * 1024;
 
+/**
+ * يقصّ الهوامش الشفافة حول الشعار ويصغّر الصور الضخمة قبل الرفع — داخل المتصفح بلا أي مكتبة.
+ * بدونه يكون «الحجم» و«الزاوية» محسوبين على صورة فيها فراغ كبير (مثل لقطة جوال 1194×2560
+ * والشعار في وسطها) فيظهر الشعار صغيراً وبعيداً عن الزاوية.
+ * JPG لا شفافية فيه فيُترك كما هو. عند أي خطأ نرجع الملف الأصلي.
+ */
+const MAX_LOGO_WIDTH = 800;
+async function prepareLogo(file) {
+  if (file.type === 'image/jpeg') return { file, trimmed: false };
+  try {
+    const url = URL.createObjectURL(file);
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = url;
+    });
+    URL.revokeObjectURL(url);
+    const w = img.naturalWidth, h = img.naturalHeight;
+    const canvas = document.createElement('canvas');
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(img, 0, 0);
+    const { data } = ctx.getImageData(0, 0, w, h);
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = 0; x < w; x += 1) {
+        if (data[(y * w + x) * 4 + 3] > 8) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return { file, trimmed: false };           // صورة شفافة بالكامل — نتركها
+    const pad = Math.round(Math.max(maxX - minX, maxY - minY) * 0.02);
+    minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad);
+    maxX = Math.min(w - 1, maxX + pad); maxY = Math.min(h - 1, maxY + pad);
+    const cw = maxX - minX + 1, ch = maxY - minY + 1;
+    const scale = Math.min(1, MAX_LOGO_WIDTH / cw);
+    const trimmed = cw < w * 0.97 || ch < h * 0.97;
+    if (!trimmed && scale === 1) return { file, trimmed: false };
+    const out = document.createElement('canvas');
+    out.width = Math.round(cw * scale); out.height = Math.round(ch * scale);
+    out.getContext('2d').drawImage(canvas, minX, minY, cw, ch, 0, 0, out.width, out.height);
+    const blob = await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+    if (!blob) return { file, trimmed: false };
+    return { file: new File([blob], 'logo.png', { type: 'image/png' }), trimmed };
+  } catch {
+    return { file, trimmed: false };
+  }
+}
+
 function errorText(err, fallback) {
   return err?.response?.data?.error || err?.message || fallback;
 }
@@ -43,16 +97,20 @@ export default function OverlaySettings({ form, setForm }) {
       say('الملف ليس صورة مدعومة — استخدم PNG (يُفضّل بخلفية شفافة) أو JPG أو WEBP', true);
       return;
     }
-    if (file.size > MAX_BYTES) {
-      say('حجم الشعار أكبر من 1 ميغابايت — صغّره ثم أعد الرفع', true);
+    setBusy('upload');
+    say('جاري تجهيز الشعار...');
+    const prepared = await prepareLogo(file);
+    if (prepared.file.size > MAX_BYTES) {
+      setBusy('');
+      say('حجم الشعار أكبر من 1 ميغابايت حتى بعد التجهيز — صغّره ثم أعد الرفع', true);
       return;
     }
-    setBusy('upload');
     say('جاري رفع الشعار...');
     try {
-      const { data } = await uploadOverlayLogo(file);
+      const { data } = await uploadOverlayLogo(prepared.file);
       applyServer(data);
-      say(data.overlay_enabled ? 'تم رفع الشعار وتفعيله — يظهر الآن فوق البث' : 'تم رفع الشعار — فعّله ليظهر فوق البث');
+      const note = prepared.trimmed ? ' (قُصّت الهوامش الشفافة حوله تلقائياً)' : '';
+      say((data.overlay_enabled ? 'تم رفع الشعار وتفعيله — يظهر الآن فوق البث' : 'تم رفع الشعار — فعّله ليظهر فوق البث') + note);
     } catch (err) {
       say(errorText(err, 'تعذّر رفع الشعار'), true);
     }
