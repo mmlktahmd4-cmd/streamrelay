@@ -20,6 +20,8 @@ const DEFAULTS = {
 // إعدادات شعار البث — منفصلة عن النصوص حتى لا يمسحها زر «استعادة الافتراضي»
 const OVERLAY_DEFAULTS = {
   overlay_enabled: false,
+  overlay_mode: 'burn',
+  overlay_logo_url: '',
   overlay_position: 'top-right',
   overlay_size: 12,
   overlay_opacity: 85,

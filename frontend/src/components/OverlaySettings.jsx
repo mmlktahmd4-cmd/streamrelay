@@ -11,6 +11,11 @@ const POSITIONS = [
   { id: 'bottom-left', label: 'أسفل اليسار' },
 ];
 
+const MODES = [
+  { id: 'burn', label: 'داخل صورة البث', desc: 'يصير جزءاً من الفيديو نفسه — يظهر في أي تطبيق أو شاشة أو مشغّل خارجي' },
+  { id: 'player', label: 'فوق المشغّل فقط', desc: 'بلا أي حمل على السيرفر — يظهر في بوابة المشاهدة وتطبيق الأندرويد فقط' },
+];
+
 const ACCEPT = 'image/png,image/jpeg,image/webp,image/gif';
 const MAX_BYTES = 1024 * 1024;
 
@@ -82,7 +87,9 @@ export default function OverlaySettings({ form, setForm }) {
   const [message, setMessage] = useState({ text: '', error: false });
   const [dragOver, setDragOver] = useState(false);
 
-  const logoSrc = overlayLogoSrc(form.overlay_url);
+  // overlay_logo_url موجود دائماً عند وجود شعار؛ overlay_url يفرغ في وضع «داخل الصورة» (للمشغّلات فقط)
+  const logoSrc = overlayLogoSrc(form.overlay_logo_url || form.overlay_url);
+  const burnMode = (form.overlay_mode || 'burn') === 'burn';
   const update = (patch) => setForm((prev) => ({ ...prev, ...patch }));
   const say = (text, error = false) => setMessage({ text, error });
 
@@ -138,7 +145,9 @@ export default function OverlaySettings({ form, setForm }) {
     try {
       const { data } = await saveBrandingSettings(form);
       applyServer(data);
-      say('تم حفظ إعدادات الشعار — تظهر للمشاهدين عند فتح القناة');
+      say(data.overlay_mode === 'burn' && data.overlay_enabled
+        ? 'تم الحفظ — القنوات العاملة تُعاد خلال ثوانٍ وتظهر بالشعار داخل صورة البث'
+        : 'تم حفظ إعدادات الشعار — تظهر للمشاهدين عند فتح القناة');
     } catch (err) {
       say(errorText(err, 'تعذّر حفظ إعدادات الشعار'), true);
     }
@@ -158,8 +167,7 @@ export default function OverlaySettings({ form, setForm }) {
         شعار على البث
       </h2>
       <p className="text-xs text-slate-500 mt-1 leading-relaxed">
-        يظهر شعارك فوق الفيديو في بوابة المشاهدة ومشغّل اللوحة. هو طبقة عرض فوق المشغّل،
-        فلا يعيد ترميز البث ولا يضيف أي حمل على معالج السيرفر.
+        ضع شعارك على القنوات: داخل صورة البث نفسها فيظهر في أي تطبيق أو شاشة، أو فوق المشغّل فقط.
       </p>
 
       <div className="mt-5 grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -229,6 +237,40 @@ export default function OverlaySettings({ form, setForm }) {
                 form.overlay_enabled ? 'translate-x-8' : 'translate-x-1'
               }`} />
             </button>
+          </div>
+
+          {/* طريقة الظهور */}
+          <div>
+            <label className="label">طريقة الظهور</label>
+            <div className="grid grid-cols-1 gap-2">
+              {MODES.map(({ id, label, desc }) => {
+                const active = (form.overlay_mode || 'burn') === id;
+                return (
+                  <button
+                    type="button"
+                    key={id}
+                    onClick={() => update({ overlay_mode: id })}
+                    className={`relative text-right rounded-xl border p-3 transition-all ${
+                      active ? 'border-teal-500 bg-teal-50 ring-1 ring-teal-500' : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    {active && (
+                      <span className="absolute top-3 left-3 w-5 h-5 rounded-full bg-teal-600 flex items-center justify-center">
+                        <Check className="w-3 h-3 text-white" />
+                      </span>
+                    )}
+                    <p className="font-bold text-slate-800 text-sm">{label}</p>
+                    <p className="text-xs text-slate-500 mt-1 leading-relaxed pl-6">{desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+            {burnMode && (
+              <p className="mt-2 rounded-lg bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-800 leading-relaxed">
+                يعيد ترميز كل قناة تُشاهَد على المعالج الرسومي بنفس الدقة: نحو نصف نواة من معالج السيرفر لكل قناة
+                مفتوحة. إن ضغط السيرفر اختر «فوق المشغّل فقط».
+              </p>
+            )}
           </div>
 
           {/* الموضع */}

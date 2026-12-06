@@ -6,8 +6,9 @@ import { getPublicUrls } from '../services/public-url.service.js';
 import { getOnlineViewersCount, getOnlineViewers } from '../services/online-presence.service.js';
 import { getSiteConfig, saveSiteConfig } from '../services/site-config.service.js';
 import {
-  getBranding, saveBranding, saveOverlayLogo, deleteOverlayLogo, getOverlayLogo, OVERLAY_MAX_BYTES,
+  getBranding, saveBranding, saveOverlayLogo, deleteOverlayLogo, getOverlayLogo, OVERLAY_MAX_BYTES, burnSignature,
 } from '../services/branding.service.js';
+import { applyOverlayToRunningChannels } from '../services/overlay-apply.service.js';
 import { getStreamingConfig, saveStreamingConfig } from '../services/streaming-config.service.js';
 import { getClusterSummary } from '../services/server.service.js';
 import { getBandwidthStats } from '../services/bandwidth.service.js';
@@ -225,9 +226,17 @@ export default async function systemRoutes(fastify) {
       preHandler: [requireMinRole('admin')],
     }, async () => getBranding());
 
+    // أي تغيير يمسّ صورة البث (وضع «داخل الصورة») يُطبَّق على القنوات العاملة فوراً
+    const withOverlayReapply = async (action, reason) => {
+      const before = burnSignature(await getBranding());
+      const after = await action();
+      if (burnSignature(after) !== before) applyOverlayToRunningChannels(reason);
+      return after;
+    };
+
     protectedRoutes.put('/settings/branding', {
       preHandler: [requireMinRole('admin'), validate(brandingSettingsSchema)],
-    }, async (request) => saveBranding(request.body));
+    }, async (request) => withOverlayReapply(() => saveBranding(request.body), 'branding saved'));
 
     // رفع شعار البث (ملف واحد باسم الحقل file). نقرأ حتى 1MB فقط ثم نرفض — لا نحمّل ملفاً ضخماً للذاكرة.
     protectedRoutes.post('/settings/branding/overlay-logo', {
@@ -246,7 +255,8 @@ export default async function systemRoutes(fastify) {
           }
           chunks.push(chunk);
         }
-        return await saveOverlayLogo(Buffer.concat(chunks));
+        const buffer = Buffer.concat(chunks);
+        return await withOverlayReapply(() => saveOverlayLogo(buffer), 'logo uploaded');
       } catch (err) {
         return reply.status(400).send({ error: err.message || 'تعذّر رفع الشعار' });
       }
@@ -254,7 +264,7 @@ export default async function systemRoutes(fastify) {
 
     protectedRoutes.delete('/settings/branding/overlay-logo', {
       preHandler: [requireMinRole('admin')],
-    }, async () => deleteOverlayLogo());
+    }, async () => withOverlayReapply(() => deleteOverlayLogo(), 'logo removed'));
 
     // إعدادات البث (البث متعدد الجودات ABR) — قراءة/تحديث بزرّ من اللوحة
     protectedRoutes.get('/settings/streaming', {

@@ -35,6 +35,31 @@ const execFileAsync = promisify(execFile);
 const VAAPI_DEVICE = '/dev/dri/renderD128';
 let hwEncoderProbe = null;
 
+/**
+ * إعدادات الشعار داخل صورة البث + ملف الصورة على قرص الـworker (يُكتب مرة لكل نسخة شعار).
+ * أي خطأ = لا شعار، والقناة تعمل كما كانت (لا نُسقط بثاً بسبب الشعار).
+ */
+async function prepareBurnOverlay() {
+  try {
+    const { getBurnOverlay, getOverlayLogo } = await import('./branding.service.js');
+    const cfg = await getBurnOverlay();
+    if (!cfg) return null;
+    const file = path.join('/tmp', `sr-overlay-${cfg.version.replace(/[^0-9a-z]/gi, '')}.img`);
+    try {
+      await fs.access(file);
+    } catch {
+      const logo = await getOverlayLogo();
+      if (!logo) return null;
+      await fs.writeFile(`${file}.tmp`, logo.buffer);
+      await fs.rename(`${file}.tmp`, file);
+    }
+    return { ...cfg, file };
+  } catch (err) {
+    log.warn({ err: err.message }, 'Stream overlay unavailable — channel starts without logo');
+    return null;
+  }
+}
+
 export function detectHwEncoder() {
   if (hwEncoderProbe) return hwEncoderProbe;
   hwEncoderProbe = (async () => {
@@ -291,6 +316,11 @@ function buildFFmpegArgs(channel, sourceOverride = null, opts = {}) {
   const useAbr = Array.isArray(ladder) && ladder.length > 1;
   // ترميز عتادي فقط لسلّم ABR وفقط إن نجح فحص detectHwEncoder — وإلا المسار البرمجي كما هو
   const hwAbr = useAbr && opts.hw === 'vaapi';
+  // شعار داخل صورة البث: بدل copy نفك الصورة، ندمج الشعار، ونرمّز على المعالج الرسومي بنفس
+  // الدقة. فقط لقنوات HLS العادية (بلا سلّم جودات ولا ترميز يدوي) ومع وجود الرسومي — قياس
+  // i3-5010U: ≈0.5–0.65 نواة لكل قناة تُشاهَد. بلا رسومي لا ندمج (libx264 يخنق هذا المعالج).
+  const burn = (!useAbr && !channel.transcode_enabled && channel.output_format === 'hls'
+    && opts.burn?.file && opts.hw === 'vaapi') ? opts.burn : null;
 
   const args = [
 
@@ -305,6 +335,12 @@ function buildFFmpegArgs(channel, sourceOverride = null, opts = {}) {
   if (hwAbr) {
     // خيار عام (قبل -i): جهاز VAAPI لـ hwupload/scale_vaapi/h264_vaapi
     args.push('-vaapi_device', VAAPI_DEVICE);
+  }
+  if (burn) {
+    // جهاز رسومي مسمّى للفلاتر (hwupload) + فك ترميز عتادي للمصدر. بلا hwaccel_output_format
+    // تنزل الإطارات للذاكرة العادية لدمج الشعار، ويرجع FFmpeg للفك البرمجي تلقائياً إن لم يدعم
+    // الرسومي ترميز المصدر (MPEG-2/HEVC…) — فلا تتعطّل قناة بسبب ترميزها.
+    args.push('-init_hw_device', `vaapi=va:${VAAPI_DEVICE}`, '-filter_hw_device', 'va', '-hwaccel', 'vaapi', '-hwaccel_device', 'va');
   }
 
 
@@ -383,6 +419,12 @@ function buildFFmpegArgs(channel, sourceOverride = null, opts = {}) {
   }
 
   args.push('-i', sourceUrl);
+
+  // صورة الشعار مدخلاً ثانياً مباشرة بعد المصدر — قبل خيارات المخرج التالية، وإلا لُصقت بها
+  // (مثل -max_muxing_queue_size التي لا تصلح لمدخل). إطار واحد بالثانية يكرَّر: بلا تكلفة.
+  if (burn) {
+    args.push('-loop', '1', '-framerate', '1', '-i', burn.file);
+  }
 
   args.push('-fflags', '+genpts+discardcorrupt');
   args.push('-max_muxing_queue_size', '2048');
@@ -475,6 +517,29 @@ function buildFFmpegArgs(channel, sourceOverride = null, opts = {}) {
       args.push('-b:v', profile.video_bitrate || '2000k');
 
     }
+
+  } else if (burn) {
+
+    // الشعار داخل الصورة: عرضه نسبة من عرض الفيديو (scale2ref يقيس على المصدر نفسه فيصلح لأي
+    // دقّة)، والوضوح عبر قناة الشفافية، والهامش 3% جانبياً و4%/6% عمودياً — نفس قواعد المشغّلات.
+    const right = burn.position.endsWith('right');
+    const top = burn.position.startsWith('top');
+    const x = right ? 'main_w-overlay_w-main_w*0.03' : 'main_w*0.03';
+    const y = top ? 'main_h*0.04' : 'main_h-overlay_h-main_h*0.06';
+    const scale = (burn.size / 100).toFixed(3);
+    const alpha = (burn.opacity / 100).toFixed(2);
+    args.push(
+      '-filter_complex',
+      `[1:v][0:v:0]scale2ref=w=rw*${scale}:h=ow/a[lg][base];`
+      + `[lg]format=rgba,colorchannelmixer=aa=${alpha}[lga];`
+      + `[base][lga]overlay=x=${x}:y=${y}:shortest=1,format=nv12,hwupload[vout]`,
+      '-map', '[vout]', '-map', '0:a:0?',
+      // نفس الدقّة وبِتريت قريب من المصادر (~3.5Mbps) — لا تخفيض للجودة
+      '-c:v', 'h264_vaapi', '-b:v', '3500k', '-maxrate', '5000k', '-bufsize', '7000k',
+      // كيفريم كل 2ث: مقاطع HLS (6ث) تُقصّ في وقتها ويبدأ المشغّل بسرعة
+      '-force_key_frames', 'expr:gte(t,n_forced*2)',
+      '-c:a', 'copy',
+    );
 
   } else {
 
@@ -723,10 +788,20 @@ export async function startStream(channelId, options = {}) {
 
   const sourceForProbe = String(options.sourceOverride || channel.source_url || '').trim();
   const vod = await sourceIsFiniteVod(sourceForProbe);
-  const hw = abrMode && abrMode !== 'off' ? await detectHwEncoder() : null;
-  const args = buildFFmpegArgs(channel, options.sourceOverride || null, { abrMode, vod, hw });
+  const abrOn = !!(abrMode && abrMode !== 'off');
+  let hw = abrOn ? await detectHwEncoder() : null;
+  // شعار داخل صورة البث (من إعدادات اللوحة) — يحتاج المعالج الرسومي؛ بدونه تبقى القناة copy كما كانت
+  let burn = abrOn ? null : await prepareBurnOverlay();
+  if (burn) {
+    hw = await detectHwEncoder();
+    if (hw !== 'vaapi') {
+      log.warn({ channelId }, 'Stream overlay needs VAAPI — channel stays copy without logo');
+      burn = null;
+    }
+  }
+  const args = buildFFmpegArgs(channel, options.sourceOverride || null, { abrMode, vod, hw, burn });
 
-  log.info({ channelId, slug: channel.slug, abrMode, vod, hw: hw || 'software', args: args.join(' ') }, 'Starting FFmpeg');
+  log.info({ channelId, slug: channel.slug, abrMode, vod, hw: hw || 'software', burn: burn ? burn.position : 'off', args: args.join(' ') }, 'Starting FFmpeg');
 
 
 

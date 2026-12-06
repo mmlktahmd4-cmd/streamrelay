@@ -96,6 +96,7 @@ export const brandingSettingsSchema = z.object({
   viewer_layout: z.enum(['grid', 'posters', 'list', 'rows', 'folders']).default('grid'),
   // شعار فوق البث — اختيارية بلا قيمة افتراضية: إن لم تُرسل تبقى المحفوظة كما هي
   overlay_enabled: z.boolean().optional(),
+  overlay_mode: z.enum(['burn', 'player']).optional(),
   overlay_position: z.enum(['top-right', 'top-left', 'bottom-right', 'bottom-left']).optional(),
   overlay_size: z.coerce.number().int().min(4).max(40).optional(),
   overlay_opacity: z.coerce.number().int().min(10).max(100).optional(),

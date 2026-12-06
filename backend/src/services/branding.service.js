@@ -9,14 +9,18 @@ export const DEFAULT_BRANDING = {
   live_watch_notice: 'أنت تشاهد عبر البث الداخلي على شبكة السيرفر',
   vod_watch_notice: 'تشغيل فيلم من السيرفر المحلي',
   viewer_layout: 'grid',
-  // شعار فوق البث: طبقة تعرضها المشغّلات فوق الفيديو — لا إعادة ترميز ولا حمل على السيرفر
+  // شعار البث
   overlay_enabled: false,
+  // burn   = داخل صورة البث نفسها (FFmpeg يدمجه ويرمّز على المعالج الرسومي) — يظهر في أي مشغّل
+  // player = طبقة يرسمها مشغّل اللوحة/التطبيق فوق الفيديو — بلا أي حمل على السيرفر
+  overlay_mode: 'burn',
   overlay_position: 'top-right',
   overlay_size: 12,      // عرض الشعار كنسبة مئوية من عرض الفيديو
   overlay_opacity: 85,   // الشفافية بالمئة
 };
 
 export const VIEWER_LAYOUTS = ['grid', 'posters', 'list', 'rows', 'folders'];
+export const OVERLAY_MODES = ['burn', 'player'];
 export const OVERLAY_POSITIONS = ['top-right', 'top-left', 'bottom-right', 'bottom-left'];
 export const OVERLAY_SIZE = { min: 4, max: 40 };
 export const OVERLAY_OPACITY = { min: 10, max: 100 };
@@ -27,6 +31,11 @@ const OVERLAY_LOGO_KEY = 'stream_overlay_logo';
 function normalizeLayout(value) {
   const v = String(value ?? '').trim();
   return VIEWER_LAYOUTS.includes(v) ? v : DEFAULT_BRANDING.viewer_layout;
+}
+
+function normalizeMode(value) {
+  const v = String(value ?? '').trim();
+  return OVERLAY_MODES.includes(v) ? v : DEFAULT_BRANDING.overlay_mode;
 }
 
 function normalizePosition(value, fallback) {
@@ -73,6 +82,8 @@ async function storeBranding(payload) {
 export async function getBranding() {
   const stored = await loadStoredBranding();
   const version = stored.overlay_logo_version || null;
+  const mode = normalizeMode(stored.overlay_mode);
+  const logoUrl = version ? `/api/branding/overlay-logo?v=${version}` : '';
   return {
     app_title: trimText(stored.app_title, DEFAULT_BRANDING.app_title, FIELD_LIMITS.app_title),
     app_tagline: trimText(stored.app_tagline, DEFAULT_BRANDING.app_tagline, FIELD_LIMITS.app_tagline),
@@ -80,11 +91,15 @@ export async function getBranding() {
     vod_watch_notice: trimText(stored.vod_watch_notice, DEFAULT_BRANDING.vod_watch_notice, FIELD_LIMITS.vod_watch_notice),
     viewer_layout: normalizeLayout(stored.viewer_layout),
     overlay_enabled: stored.overlay_enabled === true,
+    overlay_mode: mode,
     overlay_position: normalizePosition(stored.overlay_position, DEFAULT_BRANDING.overlay_position),
     overlay_size: clampInt(stored.overlay_size, OVERLAY_SIZE, DEFAULT_BRANDING.overlay_size),
     overlay_opacity: clampInt(stored.overlay_opacity, OVERLAY_OPACITY, DEFAULT_BRANDING.overlay_opacity),
-    // رابط نسبي ثابت مع رقم النسخة — يتغيّر عند رفع شعار جديد فلا يبقى القديم في الكاش
-    overlay_url: version ? `/api/branding/overlay-logo?v=${version}` : '',
+    // رابط الصورة دائماً (لصفحة الإعدادات والمعاينة) — مع رقم النسخة فلا يبقى القديم في الكاش
+    overlay_logo_url: logoUrl,
+    // ما ترسمه المشغّلات فوق الفيديو: فارغ في وضع «داخل الصورة» حتى لا يظهر الشعار مرتين
+    // (تطبيق الأندرويد 2.3.0 وبوابة الويب يرسمانه فقط إن كان هذا الحقل غير فارغ)
+    overlay_url: mode === 'player' ? logoUrl : '',
   };
 }
 
@@ -100,6 +115,7 @@ export async function saveBranding(fields = {}) {
     viewer_layout: normalizeLayout(fields.viewer_layout),
     // حقول الشعار: إن لم تُرسل (واجهة قديمة) تبقى كما هي — لا تُمسح
     overlay_enabled: pick('overlay_enabled') === true,
+    overlay_mode: normalizeMode(pick('overlay_mode')),
     overlay_position: normalizePosition(pick('overlay_position'), DEFAULT_BRANDING.overlay_position),
     overlay_size: clampInt(pick('overlay_size'), OVERLAY_SIZE, DEFAULT_BRANDING.overlay_size),
     overlay_opacity: clampInt(pick('overlay_opacity'), OVERLAY_OPACITY, DEFAULT_BRANDING.overlay_opacity),
@@ -155,6 +171,29 @@ export async function deleteOverlayLogo() {
   await storeBranding({ ...rest, overlay_enabled: false, updated_at: new Date().toISOString() });
   log.info('Stream overlay logo removed');
   return getBranding();
+}
+
+/**
+ * إعدادات دمج الشعار داخل صورة البث — يقرؤها الـworker عند بدء كل قناة.
+ * null = لا دمج (معطّل، أو وضع «فوق المشغّل»، أو لا صورة).
+ */
+export async function getBurnOverlay() {
+  const stored = await loadStoredBranding();
+  if (stored.overlay_enabled !== true || normalizeMode(stored.overlay_mode) !== 'burn' || !stored.overlay_logo_version) {
+    return null;
+  }
+  return {
+    version: String(stored.overlay_logo_version),
+    position: normalizePosition(stored.overlay_position, DEFAULT_BRANDING.overlay_position),
+    size: clampInt(stored.overlay_size, OVERLAY_SIZE, DEFAULT_BRANDING.overlay_size),
+    opacity: clampInt(stored.overlay_opacity, OVERLAY_OPACITY, DEFAULT_BRANDING.overlay_opacity),
+  };
+}
+
+/** بصمة ما يؤثّر على صورة البث — إن تغيّرت بعد الحفظ نعيد تشغيل القنوات العاملة */
+export function burnSignature(b) {
+  if (!b?.overlay_enabled || b.overlay_mode !== 'burn' || !b.overlay_logo_url) return 'off';
+  return [b.overlay_logo_url, b.overlay_position, b.overlay_size, b.overlay_opacity].join('|');
 }
 
 export async function getOverlayLogo() {
