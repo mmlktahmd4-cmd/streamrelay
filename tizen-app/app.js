@@ -11,10 +11,12 @@
   var API = String(CFG.server || 'http://10.33.10.1').replace(/\/+$/, '') + '/api';
   var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 10009, BACK_PC: 8, ESC: 27,
     CH_UP: 427, CH_DOWN: 428, PG_UP: 33, PG_DOWN: 34, RED: 403, GREEN: 404, YELLOW: 405, BLUE: 406, INFO: 457 };
+  // الافتراضي ملء الشاشة (تمديد): قنوات SD بدقة 720×576 بكسلاتها مستطيلة (SAR 64:45 = 16:9)
+  // ومتصفح Tizen يعرضها بنسبتها الخام 5:4 فيظهر فراغ على الجنبين — التمديد يعيدها 16:9 بلا قص.
   var FITS = [
-    { cls: '', name: 'ملاءمة' },
-    { cls: 'fit-cover', name: 'ملء الشاشة' },
-    { cls: 'fit-fill', name: 'تمديد' }
+    { cls: 'fit-fill', name: 'ملء الشاشة' },
+    { cls: '', name: 'الحجم الأصلي' },
+    { cls: 'fit-cover', name: 'تكبير' }
   ];
   var STALL_MS = 20000;
   var MAX_RETRIES = 8;
@@ -132,7 +134,7 @@
   }
 
   // ── الحالة الدائمة ──
-  var fit = parseInt(store.get('fit', '0'), 10); if (!(fit >= 0 && fit <= 2)) fit = 0;
+  var fit = parseInt(store.get('fit_v2', '0'), 10); if (!(fit >= 0 && fit <= 2)) fit = 0;
   var attempt = 0, stallTimer = null, bannerTimer = null, digitTimer = null, toastTimer = null, digits = '';
   var lastBack = 0, loadSeq = 0;
 
@@ -250,7 +252,7 @@
     toastTimer = setTimeout(function () { t.className = 'gone'; }, ms || 1800);
   }
   function applyFit() { video.className = FITS[fit].cls; $('fitname').textContent = FITS[fit].name; }
-  function cycleFit() { fit = (fit + 1) % 3; store.set('fit', fit); applyFit(); toast('نسبة العرض: ' + FITS[fit].name); }
+  function cycleFit() { fit = (fit + 1) % 3; store.set('fit_v2', fit); applyFit(); toast('نسبة العرض: ' + FITS[fit].name); }
 
   // ── التشغيل: رابط من اللوحة لكل قناة (قناة «عند الطلب» تُقلع على السيرفر أولاً) ──
   function armStall() {
