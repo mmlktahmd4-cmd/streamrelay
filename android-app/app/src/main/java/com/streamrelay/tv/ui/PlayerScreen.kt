@@ -3,10 +3,14 @@ package com.streamrelay.tv.ui
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.provider.Settings
+import android.os.SystemClock
 import android.view.MotionEvent
-import android.view.OrientationEventListener
 import android.view.ScaleGestureDetector
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import com.streamrelay.tv.player.OrientationGuard
+import kotlinx.coroutines.Dispatchers
 import android.view.View
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.activity.compose.BackHandler
@@ -136,51 +140,35 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
         if (fitHint.isNotBlank()) { delay(1300); fitHint = "" }
     }
 
-    // ── الاتجاه: يفتح طولياً (الفيديو أعلى الشاشة وتحته القنوات)، وقلب الجوال = ملء الشاشة ──
-    // lock: 0 = يتبع الحساس، 1 = مثبّت أفقي (زر ملء الشاشة)، 2 = مثبّت طولي (زر الخروج).
-    // يُفك التثبيت تلقائياً حين يصير وضع الجوال الفعلي مطابقاً له — مثل يوتيوب.
+    // ── الاتجاه: الفيديو أعلى الشاشة في الطولي، وقلب الجوال = ملء الشاشة (يقرّره النظام وحده) ──
+    // كل تغيير برمجي للاتجاه يمرّ عبر OrientationGuard فقط، ومن ضغطة مستخدم فقط — لا حساس ولا
+    // زر Media3 ولا مزامنة بعد إعادة الرسم. وفيه قاطع يوقف أي تقليب سريع مهما كان مصدره.
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val lock = remember { intArrayOf(0) }
-    // لا نلمس الاتجاه عند فتح القناة: تغيير requestedOrientation يجعل سامسونج يعيد حساب
-    // الاتجاه من آخر وضع محفوظ قبل الحساس فتنقلب الشاشة طول/عرض لحظياً (الجلتش).
-    // نغيّره فقط عند ضغط زر ملء الشاشة، ونعيد القيمة الأصلية كما هي عند فك التثبيت/الخروج.
-    val originalOrientation = remember { activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-    val setFullscreen: (Boolean) -> Unit = remember {
-        { on: Boolean ->
-            lock[0] = if (on) 1 else 2
-            activity?.requestedOrientation =
-                if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-        }
+    val guard = remember {
+        OrientationGuard(
+            original = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED,
+            apply = { o -> activity?.requestedOrientation = o },
+            now = { SystemClock.uptimeMillis() },
+            onTrip = { events -> scope.launch(Dispatchers.IO) { runCatching { Api.reportOrientationLoop(events) } } },
+        )
+    }
+    // ملء الشاشة بالزر: أفقي مثبّت. الخروج بالزر/الرجوع: طولي مثبّت حتى الضغطة التالية أو مغادرة المشغّل.
+    val setFullscreen: (Boolean) -> Unit = { on ->
+        guard.request(
+            if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+            if (on) "fullscreen-button" else "exit-button",
+        )
     }
 
     DisposableEffect(Unit) {
         view.keepScreenOn = true
-        val sensor = object : OrientationEventListener(context) {
-            override fun onOrientationChanged(deg: Int) {
-                if (deg == ORIENTATION_UNKNOWN || lock[0] == 0) return
-                // قفل التدوير مفعّل في الجوال: يبقى الوضع كما اختاره المستخدم بالزر
-                val autoRotate = try {
-                    Settings.System.getInt(context.contentResolver, Settings.System.ACCELEROMETER_ROTATION, 1) == 1
-                } catch (_: Exception) { true }
-                if (!autoRotate) return
-                val physLand = deg in 60..120 || deg in 240..300
-                val physPort = deg <= 25 || deg >= 335 || deg in 155..205
-                if ((lock[0] == 1 && physLand) || (lock[0] == 2 && physPort)) {
-                    lock[0] = 0
-                    activity?.requestedOrientation = originalOrientation
-                }
-            }
-        }
-        if (sensor.canDetectOrientation()) sensor.enable()
         onDispose {
-            sensor.disable()
             view.keepScreenOn = false
             activity?.window?.let { w ->
                 WindowCompat.getInsetsController(w, view).show(WindowInsetsCompat.Type.systemBars())
                 WindowCompat.setDecorFitsSystemWindows(w, true)
             }
-            // نعيد الاتجاه فقط إن كنا غيّرناه بالزر — وإلا لا نلمسه حتى لا تنقلب الشاشة عند الخروج
-            if (lock[0] != 0) activity?.requestedOrientation = originalOrientation
+            guard.release()
             released[0] = true
             player.release()
         }
@@ -190,6 +178,7 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
     // الكاميرا — مسموح من الثيم values-v28 shortEdges؛ decorFits=false يزيل الشريط الجانبي).
     // لا نلمس window.attributes هنا. (سبب «التقليب بلا توقف» كان مستمع زر ملء الشاشة — انظر تحت.)
     LaunchedEffect(isLandscape) {
+        guard.onConfiguration(isLandscape)   // يعدّ القلبات فقط (للقاطع) — لا يطلب اتجاهاً
         val window = activity?.window ?: return@LaunchedEffect
         WindowCompat.setDecorFitsSystemWindows(window, !isLandscape)
         val c = WindowCompat.getInsetsController(window, view)
@@ -364,16 +353,9 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
                         setControllerVisibilityListener(
                             PlayerView.ControllerVisibilityListener { v -> controlsVisible = v == View.VISIBLE }
                         )
-                        // زر ملء الشاشة داخل شريط التحكم نفسه
-                        // ⚠ Media3 يستدعي هذا المستمع أيضاً عند setFullscreenButtonState (مزامنة الأيقونة
-                        // في update) لا عند الضغط فقط. المعامل = الحالة المطلوبة؛ ننفّذ فقط إن خالفت الوضع
-                        // الفعلي — وإلا تصير حلقة: أفقي ← مزامنة ← «اضغط» ← طولي ← مزامنة … (حدث 2.1.1–2.2.1
-                        // على سامسونج: 282 قلبة في دقيقة).
-                        setFullscreenButtonClickListener { wantFull ->
-                            val land = (activity?.resources?.configuration?.orientation ?: Configuration.ORIENTATION_PORTRAIT) ==
-                                Configuration.ORIENTATION_LANDSCAPE
-                            if (wantFull != land) setFullscreen(wantFull)
-                        }
+                        // لا زر ملء شاشة من Media3 إطلاقاً: مستمعه يُستدعى عند كل مزامنة لا عند الضغط
+                        // فقط، وكان مصدر حلقة التقليب (2.1–2.3). زرّنا في الشريط العلوي (ضغطة حقيقية فقط).
+                        setFullscreenButtonClickListener(null)
                         // قرص بإصبعين (مثل يوتيوب): تكبير = ملء الشاشة، تصغير = ملاءمة — في الوضع الأفقي فقط.
                         // اللمسة الواحدة تمرّ للمشغّل كما هي (إظهار/إخفاء أدوات التحكم).
                         var pinchScale = 1f
@@ -398,7 +380,6 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
                     }
                 },
                 update = { pv ->
-                    pv.setFullscreenButtonState(isLandscape)
                     pv.resizeMode = if (!isLandscape) AspectRatioFrameLayout.RESIZE_MODE_FIT else when (fitMode) {
                         0 -> AspectRatioFrameLayout.RESIZE_MODE_FIT
                         2 -> AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -442,6 +423,10 @@ fun PlayerScreen(initial: Channel, playlist: List<Channel>, onExit: () -> Unit) 
                         QualityButton(levels, manualIndex, qualityMenu, { qualityMenu = it }, onAuto, onPick)
                     } else {
                         Spacer(Modifier.weight(1f))
+                    }
+                    // ملء الشاشة/الخروج منه — ضغطة حقيقية فقط تطلب اتجاهاً (عبر OrientationGuard)
+                    IconButton(onClick = { setFullscreen(!isLandscape) }) {
+                        FullscreenGlyph(exit = isLandscape)
                     }
                 }
             }
@@ -647,5 +632,26 @@ private fun StreamOverlayLayer(url: String, ov: StreamOverlay) {
                 )
                 .width(maxWidth * (ov.sizePercent / 100f)),
         )
+    }
+}
+
+/** أيقونة ملء الشاشة (أربع زوايا للخارج) أو الخروج منه (للداخل) — مرسومة، بلا مكتبة أيقونات إضافية */
+@Composable
+private fun FullscreenGlyph(exit: Boolean) {
+    Canvas(Modifier.size(22.dp)) {
+        val w = size.width
+        val h = size.height
+        val a = w * 0.32f
+        val sw = 2.2.dp.toPx()
+        fun corner(x: Float, y: Float, dx: Float, dy: Float) {
+            drawLine(Color.White, Offset(x, y), Offset(x + dx, y), sw, StrokeCap.Round)
+            drawLine(Color.White, Offset(x, y), Offset(x, y + dy), sw, StrokeCap.Round)
+        }
+        if (!exit) {
+            corner(0f, 0f, a, a); corner(w, 0f, -a, a); corner(0f, h, a, -a); corner(w, h, -a, -a)
+        } else {
+            val m = w * 0.34f
+            corner(m, m, -a, -a); corner(w - m, m, a, -a); corner(m, h - m, -a, a); corner(w - m, h - m, a, a)
+        }
     }
 }

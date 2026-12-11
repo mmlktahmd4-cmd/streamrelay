@@ -21,6 +21,7 @@ docker run --rm \
   --memory=6g \
   -e GRADLE_USER_HOME=/gh \
   -e GRADLE_VER="$GRADLE_VER" \
+  -e GRADLE_TASKS="${GRADLE_TASKS:-testReleaseUnitTest assembleRelease}" \
   -v "$BASE/gradle-home:/gh" \
   -v "$BASE/gradle-dist:/gd" \
   -v "$BASE/app.tgz:/src/app.tgz:ro" \
@@ -37,7 +38,7 @@ docker run --rm \
     mkdir -p signing && cp -f /signing/* signing/ 2>/dev/null || true
     yes | sdkmanager --licenses >/dev/null 2>&1 || true
     java -version 2>&1 | head -1
-    "/gd/gradle-$GRADLE_VER/bin/gradle" --no-daemon --console=plain assembleRelease
+    "/gd/gradle-$GRADLE_VER/bin/gradle" --no-daemon --console=plain $GRADLE_TASKS
     ls -lh app/build/outputs/apk/release/
     cp -f app/build/outputs/apk/release/app-release.apk /out/StreamRelay.apk
     echo "APK_OK $(stat -c %s /out/StreamRelay.apk) bytes"

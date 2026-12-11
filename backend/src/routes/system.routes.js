@@ -25,6 +25,9 @@ import path from 'path';
 const APP_DIR = path.join(process.env.STREAMRELAY_INSTALL_DIR || '/opt/streamrelay', 'public', 'app');
 const APK_PATH = path.join(APP_DIR, 'StreamRelay.apk');
 
+// آخر تقارير تشخيص التطبيق (في الذاكرة — يقرؤها المدير من /api/app/diag)
+const appDiag = [];
+
 export default async function systemRoutes(fastify) {
   // Public health check (outside auth hook)
   fastify.get('/health', async () => ({
@@ -48,6 +51,24 @@ export default async function systemRoutes(fastify) {
     reply.header('Access-Control-Allow-Origin', '*');
     reply.header('X-Content-Type-Options', 'nosniff');
     return reply.send(logo.buffer);
+  });
+
+  // تقارير تشخيص من تطبيق الأندرويد (مثل «قاطع التقليب»: آخر أحداث الاتجاه قبل قطع الحلقة).
+  // عام لأن التطبيق قد يبلّغ قبل الدخول؛ رسالة صغيرة فقط، وآخر 50 تقريراً في الذاكرة + السجل.
+  fastify.post('/app/diag', { bodyLimit: 16 * 1024 }, async (request) => {
+    const b = request.body || {};
+    const entry = {
+      at: new Date().toISOString(),
+      kind: String(b.kind || '').slice(0, 40),
+      device: String(b.device || '').slice(0, 80),
+      sdk: Number(b.sdk) || 0,
+      ua: String(request.headers['user-agent'] || '').slice(0, 80),
+      events: Array.isArray(b.events) ? b.events.slice(-30).map((e) => String(e).slice(0, 80)) : [],
+    };
+    appDiag.push(entry);
+    if (appDiag.length > 50) appDiag.shift();
+    request.log.warn({ appDiag: entry }, 'App diagnostic report');
+    return { ok: true };
   });
 
   // معلومات تطبيق الأندرويد (عام — تستخدمه صفحة المشاهدة لإظهار زر التحميل)
@@ -225,6 +246,10 @@ export default async function systemRoutes(fastify) {
     protectedRoutes.get('/settings/branding', {
       preHandler: [requireMinRole('admin')],
     }, async () => getBranding());
+
+    protectedRoutes.get('/app/diag', {
+      preHandler: [requireMinRole('admin')],
+    }, async () => ({ reports: appDiag.slice().reverse() }));
 
     // أي تغيير يمسّ صورة البث (وضع «داخل الصورة») يُطبَّق على القنوات العاملة فوراً
     const withOverlayReapply = async (action, reason) => {

@@ -278,6 +278,19 @@ object Api {
         )
     }
 
+    /**
+     * تقرير «قاطع التقليب» (OrientationGuard): آخر أحداث الاتجاه قبل قطع الحلقة، مع نوع الجوال.
+     * يُحفظ في سجل السيرفر فنعرف المصدر الحقيقي إن ظهرت حلقة جديدة — بدل التخمين.
+     */
+    suspend fun reportOrientationLoop(events: List<String>) {
+        val body = JSONObject()
+            .put("kind", "orientation-loop")
+            .put("device", android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL)
+            .put("sdk", android.os.Build.VERSION.SDK_INT)
+            .put("events", JSONArray(events))
+        request("POST", "/app/diag", body, auth = false)
+    }
+
     /** دخول مشاهد — يرفض حسابات الإدارة كما تفعل بوابة الويب */
     suspend fun login(username: String, password: String) {
         val body = JSONObject().put("username", username.trim()).put("password", password)
