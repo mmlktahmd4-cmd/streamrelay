@@ -52,7 +52,7 @@ export async function purgeLocalHlsCache(channelId, slug) {
   }
 }
 
-function sendLocalHlsFile(reply, localPath, file, channel) {
+export async function sendLocalHlsFile(reply, localPath, file, channel) {
   if (channel?.on_demand) {
     // noteOnDemandSegment دالة عادية (لا تعيد Promise) — كان `.catch` عليها يُسقط الـAPI كله
     // مع أول مقطع لقناة On Demand. Promise.resolve().then يلتقط الحالتين وأي استثناء.
@@ -69,7 +69,19 @@ function sendLocalHlsFile(reply, localPath, file, channel) {
     reply.header('Content-Type', 'video/mp2t');
     reply.header('Cache-Control', 'max-age=5');
   }
-  return reply.send(createReadStream(localPath));
+  // حجم معلن: بدونه (chunked) يظن FFmpeg في لوحة فرعية تسحب من هنا أن كل ملف انقطع،
+  // فيطبع «Will reconnect ... End of file» مع كل ملف، وتعدّ اللوحة ذلك عطلاً وتوقف القناة.
+  // نفتح الملف أولاً ونأخذ حجمه من المقبض نفسه: القائمة تُستبدل كل ثوانٍ، والحجم يجب أن يطابق ما يُرسل.
+  let handle;
+  try {
+    handle = await fs.open(localPath, 'r');
+    const { size } = await handle.stat();
+    reply.header('Content-Length', String(size));
+    return reply.send(handle.createReadStream());
+  } catch {
+    await handle?.close().catch(() => {});
+    return reply.send(createReadStream(localPath));
+  }
 }
 
 export async function handleHlsRelay(request, reply) {
