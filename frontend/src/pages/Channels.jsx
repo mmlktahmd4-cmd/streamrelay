@@ -65,6 +65,7 @@ export default function Channels() {
   const [bulkCategory, setBulkCategory] = useState('');
   const [bulkPublic, setBulkPublic] = useState('');
   const [bulkActive, setBulkActive] = useState('');
+  const [bulkMode, setBulkMode] = useState('');
   const [bulkLoading, setBulkLoading] = useState(false);
   const [diagOpen, setDiagOpen] = useState(false);
   const [diagLoading, setDiagLoading] = useState(false);
@@ -208,9 +209,11 @@ export default function Channels() {
     if (bulkPublic === 'false') updates.is_public = false;
     if (bulkActive === 'true') updates.is_active = true;
     if (bulkActive === 'false') updates.is_active = false;
+    if (bulkMode === 'on_demand') updates.on_demand = true;
+    if (bulkMode === 'always') updates.on_demand = false;
 
     if (Object.keys(updates).length === 0) {
-      alert('اختر تصنيف أو حالة الظهور للتحديث');
+      alert('اختر القسم أو الظهور أو الحالة أو طريقة التشغيل للتحديث');
       return;
     }
     if (!all && selected.size === 0) {
@@ -443,7 +446,7 @@ export default function Channels() {
           </div>
 
           <div className="flex flex-col lg:flex-row lg:items-end gap-3 pt-2 border-t border-slate-100">
-            <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               <select className="input py-2 text-sm" value={bulkCategory} onChange={(e) => setBulkCategory(e.target.value)}>
                 <option value="">— تغيير القسم —</option>
                 <option value="__none__">بدون قسم</option>
@@ -458,6 +461,11 @@ export default function Channels() {
                 <option value="">— الحالة —</option>
                 <option value="false">تعليق (إخفاء)</option>
                 <option value="true">إلغاء التعليق</option>
+              </select>
+              <select className="input py-2 text-sm" value={bulkMode} onChange={(e) => setBulkMode(e.target.value)}>
+                <option value="">— التشغيل —</option>
+                <option value="on_demand">عند الطلب (تقلع حين يفتحها مشاهد)</option>
+                <option value="always">دائم (تعمل طوال الوقت)</option>
               </select>
             </div>
             <div className="flex gap-2">

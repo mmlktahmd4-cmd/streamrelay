@@ -241,6 +241,44 @@ export async function ensureOnDemandStream(channelId, { waitTimeoutMs = 180000 }
   return updated;
 }
 
+/**
+ * بعد تغيير وضع القنوات جماعياً:
+ * - «عند الطلب»: تُلغى إعادة التشغيل المجدولة سابقاً (وإلا أقلعت القناة بلا مشاهد وبقيت تعمل)،
+ *   والقناة العاملة تتوقف حين يخلو منها المشاهدون — لا يُقطع بث أحد يشاهد الآن.
+ * - «دائم»: تبدأ القنوات المتوقفة تباعاً.
+ */
+export async function applyOnDemandModeChange(ids, onDemand) {
+  const { getQueue } = await import('./queue.service.js');
+  const { scheduleAutoStart } = await import('./stream.service.js');
+  const queue = getQueue();
+  let queued = 0;
+  for (const id of ids || []) {
+    try {
+      const channel = await channelService.getChannelById(id);
+      if (!channel) continue;
+      if (onDemand) {
+        for (const prefix of ['auto-start-', 'auto-restart-']) {
+          const job = await queue.getJob(prefix + id).catch(() => null);
+          if (job && ['delayed', 'waiting'].includes(await job.getState())) {
+            await job.remove().catch(() => {});
+          }
+        }
+        if (['running', 'starting', 'restarting'].includes(channel.status)) {
+          scheduleOnDemandIdleStop(id);
+        }
+      } else {
+        clearOnDemandSession(id);
+        if (['stopped', 'error'].includes(channel.status)) {
+          await scheduleAutoStart(id, { delay: 2000 + queued * 400 });
+          queued += 1;
+        }
+      }
+    } catch (err) {
+      log.warn({ channelId: id, err: err.message }, 'Apply on-demand mode change failed');
+    }
+  }
+}
+
 /** إعادة تشغيل تلقائية عند انقطاع FFmpeg بينما المشاهد لا يزال نشطاً */
 export async function recoverOnDemandIfViewersActive(channelId) {
   try {

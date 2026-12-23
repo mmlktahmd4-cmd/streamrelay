@@ -68,7 +68,13 @@ export default async function channelRoutes(fastify) {
     preHandler: [requireMinRole('operator'), validate(bulkUpdateChannelsSchema)],
   }, async (request, reply) => {
     try {
-      return await channelService.bulkUpdateChannels(request.body);
+      const result = await channelService.bulkUpdateChannels(request.body);
+      const onDemand = request.body.updates?.on_demand;
+      if (typeof onDemand === 'boolean' && result.ids?.length) {
+        const { applyOnDemandModeChange } = await import('../services/on-demand.service.js');
+        await applyOnDemandModeChange(result.ids, onDemand);
+      }
+      return result;
     } catch (err) {
       return reply.status(400).send({ error: err.message });
     }

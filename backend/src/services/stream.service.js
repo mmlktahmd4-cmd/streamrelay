@@ -1,4 +1,5 @@
 import { spawn, execFile } from 'child_process';
+import { sourceIsFiniteVod } from '../utils/source-probe.js';
 
 import { promisify } from 'util';
 
@@ -268,37 +269,6 @@ function buildAbrLadder(mode) {
     case 'max_480':  return [ABR_RUNGS[480], ABR_RUNGS[360], ABR_RUNGS[240], ABR_RUNGS[144]];
     case 'max_360':  return [ABR_RUNGS[360], ABR_RUNGS[240], ABR_RUNGS[144]];
     default:         return null;
-  }
-}
-
-async function sourceIsFiniteVod(url) {
-  const headers = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-  };
-  const readPlaylist = async (target) => {
-    const response = await fetch(target, {
-      headers,
-      redirect: 'follow',
-      signal: AbortSignal.timeout(8000),
-    });
-    if (!response.ok) return '';
-    return response.text();
-  };
-
-  try {
-    const text = await readPlaylist(url);
-    if (!text.includes('#EXTM3U')) return false;
-    if (text.includes('#EXT-X-ENDLIST')) return true;
-    if (!text.includes('#EXT-X-STREAM-INF')) return false;
-    const variant = text
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .find((line) => line && !line.startsWith('#'));
-    if (!variant) return false;
-    const variantText = await readPlaylist(new URL(variant, url).href);
-    return variantText.includes('#EXT-X-ENDLIST');
-  } catch {
-    return false;
   }
 }
 
