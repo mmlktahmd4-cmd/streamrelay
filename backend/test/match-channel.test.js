@@ -50,3 +50,8 @@ test('أهم المباريات: الجارية ثم ذات القناة ثم ا
   ]);
   assert.deepEqual(out.map((x) => x.id), ['live-chan', 'live-big', 'chan', 'big-early', 'big-late']);
 });
+
+test('«24/7» في اسم القناة ليس رقمها', () => {
+  assert.equal(matchChannel('عمان الرياضية 1', channels), 'om');
+  assert.equal(matchChannel('Oman Sports 1', channels), 'om');
+});

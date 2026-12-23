@@ -25,6 +25,7 @@ export function normalizeChannelName(name) {
     .replace(/ة/g, 'ه')
     .replace(/ى/g, 'ي')
     .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/\b24\s*[/x-]\s*7\b/g, ' ') // «Not 24/7» وصف لا رقم قناة
     .replace(/[^a-z0-9\u0621-\u064A]+/g, ' ')
     .replace(/\b\d{3,4}p\b|\b[48]k\b|\b(?:f|u)?hd\b|\bsd\b/g, ' ')
     .replace(/\s+/g, ' ')
