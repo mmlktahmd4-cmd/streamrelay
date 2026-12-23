@@ -24,7 +24,8 @@ import StatusBadge from '../components/StatusBadge';
 import RelayUrlCopy from '../components/ui/RelayUrlCopy';
 import LoadingSpinner from '../components/ui/LoadingSpinner';
 import ChannelImportPanel from '../components/admin/ChannelImportPanel';
-import { Plus, Play, Square, RotateCcw, Trash2, Eye, Search, Download, Pencil, Radio, Copy, CheckSquare, Stethoscope, Clock, FolderOpen, Film, PauseCircle } from 'lucide-react';
+import RelayFeedDialog from '../components/admin/RelayFeedDialog';
+import { Plus, Play, Square, RotateCcw, Trash2, Eye, Search, Download, Pencil, Radio, Copy, CheckSquare, Stethoscope, Clock, FolderOpen, Film, PauseCircle, Link2 } from 'lucide-react';
 
 function formatUptime(totalSec) {
   const sec = Math.max(0, totalSec);
@@ -55,7 +56,8 @@ function RunningTimer({ startedAt, status }) {
 }
 
 export default function Channels() {
-  const { isOperator } = useAuth();
+  const { isOperator, isAdmin } = useAuth();
+  const [relayFeedOpen, setRelayFeedOpen] = useState(false);
   const [channels, setChannels] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -492,11 +494,18 @@ export default function Channels() {
           <Radio className="w-4 h-4 shrink-0" />
           <span>البث الداخلي — السيرفر يسحب المصدر مرة واحدة</span>
         </div>
-        {isOperator && (
-          <button type="button" onClick={() => downloadViewerPlaylist().catch(() => alert('فشل تحميل القائمة'))} className="btn btn-secondary btn-sm shrink-0">
-            <Download className="w-3.5 h-3.5" /> M3U
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2 shrink-0">
+          {isAdmin && (
+            <button type="button" onClick={() => setRelayFeedOpen(true)} className="btn btn-secondary btn-sm">
+              <Link2 className="w-3.5 h-3.5" /> رابط للوحة فرعية
+            </button>
+          )}
+          {isOperator && (
+            <button type="button" onClick={() => downloadViewerPlaylist().catch(() => alert('فشل تحميل القائمة'))} className="btn btn-secondary btn-sm">
+              <Download className="w-3.5 h-3.5" /> M3U
+            </button>
+          )}
+        </div>
       </div>
 
       {loading ? (
@@ -673,6 +682,8 @@ export default function Channels() {
           ))}
         </div>
       )}
+
+      <RelayFeedDialog open={relayFeedOpen} onClose={() => setRelayFeedOpen(false)} />
 
       <ChannelDiagnosticsModal
         open={diagOpen}

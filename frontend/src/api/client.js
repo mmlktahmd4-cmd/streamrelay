@@ -178,6 +178,9 @@ export const pulseChannel = (id) => api.post(`/channels/${id}/pulse`, {}, { time
 
 export const getViewerPlaylistUrl = () => `${API_BASE}/channels/playlist.m3u`;
 
+export const getRelayFeed = () => api.get('/channels/meta/relay-feed').then((r) => r.data);
+export const rotateRelayFeed = () => api.post('/channels/meta/relay-feed/rotate').then((r) => r.data);
+
 export const downloadViewerPlaylist = async () => {
   const { data } = await api.get('/channels/playlist.m3u', { responseType: 'blob' });
   const url = URL.createObjectURL(data);
