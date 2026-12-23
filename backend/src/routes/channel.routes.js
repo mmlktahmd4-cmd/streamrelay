@@ -123,6 +123,22 @@ export default async function channelRoutes(fastify) {
     }
   });
 
+  // رابط اللوحة الفرعية (المدير فقط): يُنشأ المفتاح عند أول طلب
+  fastify.get('/meta/relay-feed', {
+    preHandler: [requireMinRole('admin')],
+  }, async () => {
+    const { getRelayFeedUrl } = await import('../services/relay-feed.service.js');
+    return { url: await getRelayFeedUrl() };
+  });
+
+  // تغيير المفتاح: الرابط القديم يتوقف فوراً (القنوات المستوردة سابقاً لا تتأثر)
+  fastify.post('/meta/relay-feed/rotate', {
+    preHandler: [requireMinRole('admin')],
+  }, async () => {
+    const { rotateRelayFeedToken } = await import('../services/relay-feed.service.js');
+    return { url: await rotateRelayFeedToken() };
+  });
+
   // Viewer playlist — local relay URLs only (must be before /:id)
   fastify.get('/playlist.m3u', async (request, reply) => {
     const publicOnly = request.user.role === 'viewer';
