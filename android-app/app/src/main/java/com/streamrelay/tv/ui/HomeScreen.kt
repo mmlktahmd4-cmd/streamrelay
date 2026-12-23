@@ -68,6 +68,9 @@ import com.streamrelay.tv.Api
 import com.streamrelay.tv.Category
 import com.streamrelay.tv.Channel
 import com.streamrelay.tv.HomeCache
+import com.streamrelay.tv.Match
+import com.streamrelay.tv.MatchCache
+import com.streamrelay.tv.playableChannelFor
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -85,6 +88,7 @@ private val channelOrder = compareBy<Channel>({ it.isVod }, { it.sortOrder }, { 
 @Composable
 fun HomeScreen(
     onPlay: (Channel, List<Channel>) -> Unit,
+    onOpenMatch: (String) -> Unit,
     onChangeServer: () -> Unit,
     onLogout: () -> Unit,
 ) {
@@ -101,6 +105,21 @@ fun HomeScreen(
     var search by remember { mutableStateOf("") }
     var menuOpen by remember { mutableStateOf(false) }
     val title = prefs.appTitle.ifBlank { "StreamRelay" }
+    var matches by remember { mutableStateOf(MatchCache.today) }
+
+    // مباريات اليوم كل 60ث؛ لوحة قديمة بلا الميزة (404) = يختفي القسم ويتوقف السؤال
+    LaunchedEffect(Unit) {
+        while (isActive) {
+            val r = runCatching { Api.matchesToday() }
+            if (r.isSuccess) {
+                val list = r.getOrNull()
+                matches = list ?: emptyList()
+                MatchCache.today = matches
+                if (list == null) break
+            }
+            delay(60_000)
+        }
+    }
 
     // تحميل أولي + تحديث تلقائي كل 60ث (حالة القنوات تتغيّر)
     LaunchedEffect(refreshKey) {
@@ -161,6 +180,11 @@ fun HomeScreen(
         list
     }
     val showSections = activeCategory == ALL && search.isBlank() && sections.size > 1
+    val showMatches = activeCategory == ALL && search.isBlank() && matches.isNotEmpty()
+    val openMatch: (Match) -> Unit = { m ->
+        val ch = playableChannelFor(m, channels)
+        if (ch != null) onPlay(ch, channels.filter { !it.isVod && it.playable }) else onOpenMatch(m.id)
+    }
 
     val open: (Channel, List<Channel>) -> Unit = { ch, list ->
         if (ch.playable) onPlay(ch, list.filter { it.playable || it.isVod })
@@ -255,6 +279,9 @@ fun HomeScreen(
                 contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (showMatches) item(key = "__matches__") {
+                    MatchesRow(matches, channels, onOpen = openMatch, onDetails = { onOpenMatch(it.id) })
+                }
                 items(sections, key = { it.id }) { sec ->
                     SectionRow(
                         sec,
@@ -270,6 +297,9 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                if (showMatches) item(span = { GridItemSpan(maxLineSpan) }) {
+                    MatchesRow(matches, channels, onOpen = openMatch, onDetails = { onOpenMatch(it.id) })
+                }
                 if (liveItems.isNotEmpty() && vodItems.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("القنوات") }
                 }

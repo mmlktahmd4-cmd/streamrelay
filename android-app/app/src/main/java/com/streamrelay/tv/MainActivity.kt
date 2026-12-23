@@ -18,6 +18,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.streamrelay.tv.ui.Bg
 import com.streamrelay.tv.ui.HomeScreen
 import com.streamrelay.tv.ui.LoginScreen
+import com.streamrelay.tv.ui.MatchScreen
 import com.streamrelay.tv.ui.PlayerScreen
 import com.streamrelay.tv.ui.ServerScreen
 import com.streamrelay.tv.ui.StreamRelayTheme
@@ -29,6 +30,7 @@ sealed class Screen {
     data class Login(val message: String = "") : Screen()
     data object Home : Screen()
     data class Player(val channel: Channel, val playlist: List<Channel>) : Screen()
+    data class Match(val id: String) : Screen()
 }
 
 class MainActivity : ComponentActivity() {
@@ -68,7 +70,7 @@ private fun AppRoot() {
     }
 
     // نبضة حضور كل 45ث ما دام المستخدم داخل التطبيق (كما تفعل بوابة الويب)
-    val loggedIn = screen is Screen.Home || screen is Screen.Player
+    val loggedIn = screen is Screen.Home || screen is Screen.Player || screen is Screen.Match
     if (loggedIn) {
         var resumed by remember { mutableStateOf(true) }
         LifecycleResumeEffect(Unit) {
@@ -96,12 +98,21 @@ private fun AppRoot() {
         )
         is Screen.Home -> HomeScreen(
             onPlay = { ch, list -> screen = Screen.Player(ch, list) },
+            onOpenMatch = { id -> screen = Screen.Match(id) },
             onChangeServer = { screen = Screen.Server },
             onLogout = {
                 Api.logout()
                 screen = Screen.Login()
             },
         )
+        is Screen.Match -> {
+            BackHandler { screen = Screen.Home }
+            MatchScreen(
+                matchId = s.id,
+                onBack = { screen = Screen.Home },
+                onPlay = { ch, list -> screen = Screen.Player(ch, list) },
+            )
+        }
         is Screen.Player -> {
             BackHandler { screen = Screen.Home }
             PlayerScreen(

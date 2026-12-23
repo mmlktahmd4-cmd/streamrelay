@@ -94,6 +94,73 @@ object HomeCache {
     @Volatile var overlay: StreamOverlay? = null
 }
 
+/* ───────────── مباريات اليوم (من /api/matches) ───────────── */
+
+data class MatchTeam(val name: String, val logo: String, val score: Int?) {
+    companion object {
+        fun from(o: JSONObject?) = MatchTeam(
+            name = o?.str("name") ?: "",
+            logo = o?.str("logo") ?: "",
+            score = if (o == null || o.isNull("score")) null else o.optInt("score"),
+        )
+    }
+}
+
+/** حدث في المباراة: side = home | away، type = goal | yellow | red | sub */
+data class MatchEvent(val minute: Int, val side: String, val type: String, val text: String, val assist: String, val out: String) {
+    companion object {
+        fun from(o: JSONObject) = MatchEvent(
+            minute = o.optInt("minute", 0),
+            side = o.str("side"),
+            type = o.str("type"),
+            text = o.str("text"),
+            assist = o.str("assist"),
+            out = o.str("out"),
+        )
+    }
+}
+
+data class Match(
+    val id: String,
+    val tour: String,
+    val tourLogo: String,
+    val home: MatchTeam,
+    val away: MatchTeam,
+    val status: String,      // upcoming | live | finished
+    val statusText: String,
+    val kickoff: String,     // ISO UTC
+    val channelName: String,
+    val channelId: String,
+    val events: List<MatchEvent> = emptyList(),
+) {
+    val isLive: Boolean get() = status == "live"
+    val isFinished: Boolean get() = status == "finished"
+
+    companion object {
+        fun from(o: JSONObject): Match {
+            val ev = o.optJSONArray("events") ?: JSONArray()
+            return Match(
+                id = o.str("id"),
+                tour = o.str("tour"),
+                tourLogo = o.str("tour_logo"),
+                home = MatchTeam.from(o.optJSONObject("home")),
+                away = MatchTeam.from(o.optJSONObject("away")),
+                status = o.str("status").ifBlank { "upcoming" },
+                statusText = o.str("status_text"),
+                kickoff = o.str("kickoff"),
+                channelName = o.str("channel_name"),
+                channelId = o.str("channel_id"),
+                events = (0 until ev.length()).map { MatchEvent.from(ev.getJSONObject(it)) },
+            )
+        }
+    }
+}
+
+/** آخر جدول مباريات — يظهر فوراً عند الرجوع للرئيسية ثم يتحدّث */
+object MatchCache {
+    @Volatile var today: List<Match> = emptyList()
+}
+
 /* ───────────── عميل API ───────────── */
 
 object Api {
@@ -334,6 +401,21 @@ object Api {
             status = j.str("status"),
             note = j.str("note"),
         )
+    }
+
+    /** مباريات اليوم المهمة. null = اللوحة لا تدعم الميزة بعد (نسخة قديمة) فيختفي القسم. */
+    suspend fun matchesToday(): List<Match>? = try {
+        val arr = JSONObject(request("GET", "/matches/today")).optJSONArray("matches") ?: JSONArray()
+        (0 until arr.length()).map { Match.from(arr.getJSONObject(it)) }
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
+    }
+
+    /** تفاصيل مباراة مع أحداثها. null = غير موجودة في جدول اليوم. */
+    suspend fun matchDetail(id: String): Match? = try {
+        Match.from(JSONObject(request("GET", "/matches/" + URLEncoder.encode(id, "UTF-8"))))
+    } catch (e: ApiException) {
+        if (e.code == 404) null else throw e
     }
 
     /** نبضة مشاهدة — تُبقي قناة On Demand شغّالة ما دام التطبيق يعرضها */
