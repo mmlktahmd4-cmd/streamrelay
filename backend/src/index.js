@@ -28,6 +28,7 @@ import serverRoutes from './routes/server.routes.js';
 import internalRoutes from './routes/internal.routes.js';
 import imageRoutes from './routes/image.routes.js';
 import relayFeedRoutes from './routes/relay-feed.routes.js';
+import matchRoutes from './routes/match.routes.js';
 
 const log = createChildLogger('server');
 
@@ -127,6 +128,7 @@ async function buildApp() {
   await app.register(internalRoutes, { prefix: '/api/internal' });
   await app.register(imageRoutes, { prefix: '/api' });
   await app.register(relayFeedRoutes, { prefix: '/api' });
+  await app.register(matchRoutes, { prefix: '/api/matches' });
 
   app.addHook('onResponse', async (request, reply) => {
     if (reply.statusCode < 200 || reply.statusCode >= 400) return;
