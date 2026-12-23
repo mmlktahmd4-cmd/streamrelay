@@ -100,6 +100,20 @@ export async function setupQueueProcessors() {
   queue.process('start-channel', async (job) => {
     await deferJobToTargetServer(job);
     const { channelId, purgeMedia } = job.data;
+    // مهمة إعادة تشغيل تلقائي جُدولت قبل تحويل القناة إلى «عند الطلب» (أو أعادها Bull بعد إعادة تشغيل العامل
+    // لأنها كانت نشطة): لا تُقلع القناة بلا مشاهد — قنوات «عند الطلب» تقلع بطلب مشاهد فقط.
+    if (/^auto-(start|restart)-/.test(String(job.id))) {
+      const ch = await query('SELECT on_demand, status FROM channels WHERE id = $1', [channelId]);
+      if (ch.rows[0]?.on_demand) {
+        const viewerStart = await getQueue().getJob(`on-demand-start-${channelId}`).catch(() => null);
+        const viewerStartBusy = viewerStart && ['active', 'waiting', 'delayed'].includes(await viewerStart.getState());
+        if (!viewerStartBusy && ['starting', 'restarting'].includes(ch.rows[0].status)) {
+          await query(`UPDATE channels SET status = 'stopped', updated_at = NOW() WHERE id = $1 AND status IN ('starting','restarting')`, [channelId]);
+        }
+        log.info({ channelId, jobId: job.id }, 'Auto-start skipped: channel is on-demand');
+        return { status: 'skipped', reason: 'on_demand' };
+      }
+    }
     log.info({ channelId, serverId: config.serverId }, 'Processing start-channel job');
     const { startStream } = await import('./stream.service.js');
     const startOptions = typeof purgeMedia === 'boolean' ? { purgeMedia } : {};
