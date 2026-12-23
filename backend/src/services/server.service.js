@@ -4,6 +4,7 @@ import { createChildLogger } from '../utils/logger.js';
 import { getHostMetricsSnapshot } from '../utils/metrics.js';
 import { getPublicUrls } from './public-url.service.js';
 import { normalizeInet } from '../utils/inet.js';
+import { parsePortSpec } from '../utils/public-url-build.js';
 
 const log = createChildLogger('servers');
 
@@ -526,7 +527,7 @@ export async function heartbeatLocalServer(activeCount = null) {
     };
   }
 
-  const httpPort = parseInt(process.env.STREAMRELAY_HTTP_PORT || '8080', 10);
+  const httpPort = parsePortSpec(process.env.STREAMRELAY_HTTP_PORT, 8080);
   const serverIp = normalizeInet(process.env.SERVER_IP || config.public?.lanIp || '');
   const metadata = normalizeMetadata({
     ...rawMeta,
@@ -615,7 +616,7 @@ function resolveRemoteStreamHttpPort(server) {
 export function getInternalHlsBaseForServer(server) {
   if (server && (server.hostname === config.serverId || server.is_local)) {
     const ip = server?.ip_address ? String(server.ip_address).trim() : '';
-    const port = parseInt(process.env.STREAMRELAY_HTTP_PORT || String(getPublicUrls().webPort || 80), 10);
+    const port = parsePortSpec(process.env.STREAMRELAY_HTTP_PORT, getPublicUrls().webPort || 80);
     if (ip) return `http://${ip}:${port}/api/hls`;
     const urls = getPublicUrls();
     if (urls.publicDomain) {

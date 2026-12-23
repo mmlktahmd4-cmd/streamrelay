@@ -6,6 +6,7 @@ import { getPublicUrls } from './public-url.service.js';
 import * as serverService from './server.service.js';
 import { createChildLogger } from '../utils/logger.js';
 import { isDockerBridgeIp } from '../utils/network-ip.js';
+import { parsePortSpec } from '../utils/public-url-build.js';
 import { execRemoteScript, normalizeScript } from '../utils/server-ssh.js';
 
 const log = createChildLogger('server-provision');
@@ -81,7 +82,7 @@ export async function provisionRemoteServer({
   const script = await loadProvisionScript();
   const urls = getPublicUrls();
   const masterIp = resolveMasterIp(urls);
-  const httpPort = parseInt(process.env.STREAMRELAY_HTTP_PORT || String(urls.webPort || 80), 10);
+  const httpPort = parsePortSpec(process.env.STREAMRELAY_HTTP_PORT, urls.webPort || 80);
   const hlsBase = `http://${ip}:${httpPort}/api/hls`;
 
   const env = {

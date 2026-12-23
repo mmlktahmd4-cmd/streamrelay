@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { buildPublicBaseUrl, readHttpPort } from './public-url-build.js';
+import { buildPublicBaseUrl, readHttpPort, isBoundPortSpec } from './public-url-build.js';
 import { subnetFromIp } from './network-ip.js';
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -42,6 +42,19 @@ function upsertEnvLine(content, key, value) {
 
 function removeEnvKey(content, key) {
   return content.replace(new RegExp(`^${key}=.*\n?`, 'm'), '');
+}
+
+/**
+ * STREAMRELAY_HTTP_PORT منفذ نشر حاوية nginx، لا منفذ الرابط العام. لا يُكتب فوقه حين:
+ * - الرابط https (عاكس خارجي على 443؛ كتابة 443 هنا تصطدم بمن يملك 443 على السيرفر)، أو
+ * - القيمة الحالية مربوطة بعنوان (مثل 172.17.0.1:8095) — إعداد يدوي مقصود.
+ */
+function keepManualPortSpec(vars, content) {
+  if (!('STREAMRELAY_HTTP_PORT' in vars)) return;
+  const current = content.match(/^STREAMRELAY_HTTP_PORT=(.*)$/m)?.[1] ?? process.env.STREAMRELAY_HTTP_PORT;
+  if (String(vars.PUBLIC_BASE_URL || '').startsWith('https://') || isBoundPortSpec(current)) {
+    delete vars.STREAMRELAY_HTTP_PORT;
+  }
 }
 
 export function applyEnvToProcess(vars) {
@@ -89,6 +102,7 @@ export function syncEnvPublicLinks(baseUrl, { serverIp, httpPort = readHttpPort(
   if (fs.existsSync(envPath)) {
     content = fs.readFileSync(envPath, 'utf8');
   }
+  keepManualPortSpec(vars, content);
 
   for (const [key, value] of Object.entries(vars)) {
     content = upsertEnvLine(content, key, value);
@@ -127,6 +141,7 @@ export function syncEnvPublicUrls(ip, httpPort = readHttpPort()) {
   if (fs.existsSync(envPath)) {
     content = fs.readFileSync(envPath, 'utf8');
   }
+  keepManualPortSpec(vars, content);
 
   for (const [key, value] of Object.entries(vars)) {
     content = upsertEnvLine(content, key, value);

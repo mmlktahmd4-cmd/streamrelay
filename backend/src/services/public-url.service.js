@@ -13,6 +13,7 @@ import {
 import {
   buildPublicBaseUrl,
   normalizeConfiguredBaseUrl,
+  parsePortSpec,
 } from '../utils/public-url-build.js';
 
 const log = createChildLogger('public-url');
@@ -29,11 +30,11 @@ function parseEnvPublicBase() {
 
   try {
     const url = new URL(configured);
-    const defaultPort = url.protocol === 'https:' ? 443 : 80;
+    const isHttps = url.protocol === 'https:';
     const explicitPort = url.port ? parseInt(url.port, 10) : null;
-    const envHttpPort = parseInt(process.env.STREAMRELAY_HTTP_PORT || '', 10);
-    const port = explicitPort
-      || (Number.isFinite(envHttpPort) && envHttpPort > 0 ? envHttpPort : defaultPort);
+    const envHttpPort = parsePortSpec(process.env.STREAMRELAY_HTTP_PORT, 0);
+    // https بلا منفذ صريح = عاكس خارجي على 443 (nginx اللوحة لا يخدم TLS)
+    const port = explicitPort || (isHttps ? 443 : (envHttpPort || 80));
 
     return {
       hostname: url.hostname,
@@ -133,8 +134,8 @@ function resolveWebPort(mikrotik) {
   const publicBase = parseEnvPublicBase();
   if (publicBase?.port) return publicBase.port;
 
-  const envHttpPort = parseInt(process.env.STREAMRELAY_HTTP_PORT || '', 10);
-  if (Number.isFinite(envHttpPort) && envHttpPort > 0) return envHttpPort;
+  const envHttpPort = parsePortSpec(process.env.STREAMRELAY_HTTP_PORT, 0);
+  if (envHttpPort > 0) return envHttpPort;
 
   if (mikrotik.web_port) return mikrotik.web_port;
 
