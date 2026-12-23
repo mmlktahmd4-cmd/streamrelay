@@ -47,3 +47,34 @@ export async function sourceIsFiniteVod(url) {
     return false;
   }
 }
+
+/**
+ * مصدر HLS من لوحة رئيسية يردّ 503 «جارٍ التشغيل» أول ثوانٍ لقناة «عند الطلب» متوقفة.
+ * FFmpeg يفشل أمام 503 عند الفتح، فننتظر هنا: نعيد الطلب ما دام الرد 503 حتى المهلة.
+ * أي رد آخر، أو مهلة/خطأ شبكة، يُنهي الانتظار فوراً (يبقى سلوك المصادر الأخرى كما كان). لا يرمي أبداً.
+ */
+export async function waitWhileSourceStarting(url, { timeoutMs = 20000, intervalMs = 1000, requestTimeoutMs = 3000 } = {}) {
+  const target = String(url || '').trim();
+  if (!/^https?:\/\//i.test(target)) return { status: null, waitedMs: 0 };
+  const t0 = Date.now();
+  let waited = false;
+  for (;;) {
+    const left = timeoutMs - (Date.now() - t0);
+    let status = null;
+    try {
+      const res = await fetch(target, {
+        signal: AbortSignal.timeout(Math.max(1, Math.min(requestTimeoutMs, left))),
+        headers: { Accept: '*/*' },
+        redirect: 'follow',
+      });
+      status = res.status;
+      res.body?.cancel().catch(() => {});
+    } catch {
+      status = null;
+    }
+    if (status !== 503) return { status, waitedMs: waited ? Date.now() - t0 : 0 };
+    waited = true;
+    if (Date.now() - t0 + intervalMs >= timeoutMs) return { status, waitedMs: Date.now() - t0 };
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}

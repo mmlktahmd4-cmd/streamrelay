@@ -1,5 +1,5 @@
 import { spawn, execFile } from 'child_process';
-import { sourceIsFiniteVod } from '../utils/source-probe.js';
+import { sourceIsFiniteVod, waitWhileSourceStarting } from '../utils/source-probe.js';
 
 import { promisify } from 'util';
 
@@ -757,6 +757,13 @@ export async function startStream(channelId, options = {}) {
   }
 
   const sourceForProbe = String(options.sourceOverride || channel.source_url || '').trim();
+  // مصدر HLS من لوحة رئيسية قد يردّ 503 «جارٍ التشغيل» (قناة «عند الطلب» هناك) — ننتظره بدل أن يفشل FFmpeg
+  if (sourceForProbe.toLowerCase().includes('.m3u8')) {
+    const warm = await waitWhileSourceStarting(sourceForProbe);
+    if (warm.waitedMs > 0) {
+      log.info({ channelId, waitedMs: warm.waitedMs, status: warm.status }, 'Waited for HLS source to finish starting');
+    }
+  }
   const vod = await sourceIsFiniteVod(sourceForProbe);
   const abrOn = !!(abrMode && abrMode !== 'off');
   let hw = abrOn ? await detectHwEncoder() : null;
