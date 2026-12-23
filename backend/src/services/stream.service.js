@@ -925,7 +925,15 @@ export async function startStream(channelId, options = {}) {
 
   try {
 
-    await new Promise((resolve) => setTimeout(resolve, config.streaming.startupMinWaitMs));
+    // HLS: ينتهي الانتظار فور ظهور مقطع فعلي والعملية حية (FFmpeg يكتبه خلال ~0.3ث حين يرسل المزوّد دفعة)،
+    // و startupMinWaitMs حدّ أقصى فقط — كان نوماً ثابتاً (٣ث افتراضياً) يُضاف لكل إقلاع «عند الطلب».
+    // موت العملية مبكراً يكشفه الفحص التالي كما كان.
+    // (ABR مستثنى: قائمته الرئيسية تُكتب قبل أي مقطع)
+    if (channel.output_format === 'hls' && !abrOn) {
+      await waitForHlsReady(channel.id, proc.pid, config.streaming.startupMinWaitMs);
+    } else {
+      await new Promise((resolve) => setTimeout(resolve, config.streaming.startupMinWaitMs));
+    }
 
 
 

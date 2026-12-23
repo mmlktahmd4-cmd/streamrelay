@@ -105,7 +105,10 @@ export async function handleHlsRelay(request, reply) {
     }
   }
 
-  if (channel.server_id) {
+  // الجلب عبر الشبكة للقنوات على سيرفر بث آخر فقط. القناة المحلية كان يُجلب ملفها من السيرفر نفسه عبر
+  // عنوانه العام (مثل 163.172.108.111:8095 والمنفذ مربوط على 172.17.0.1) فيتعلّق الطلب ١٠ث حتى مهلة
+  // الاتصال قبل رد «جارٍ التشغيل» — وحين ينجح لا يجد إلا المجلد الذي فُحص للتو.
+  if (channel.server_id && !onLocal) {
     const server = await getServerById(channel.server_id);
     if (server) {
       if (channel.on_demand && channel.status !== 'running') {
