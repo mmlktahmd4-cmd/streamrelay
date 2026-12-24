@@ -165,7 +165,8 @@ export function scheduleOnDemandIdleStop(channelId) {
   }
 }
 
-export async function kickOnDemandStream(channelId) {
+/** fromViewer=false: طلب من المراقب لا من مشاهد — لا يجدّد النبضة، وإلا بقيت القناة المعطلة تُشغَّل بلا أحد */
+export async function kickOnDemandStream(channelId, { fromViewer = true } = {}) {
   let channel = await channelService.getChannelById(channelId);
   if (!channel) throw new Error('القناة غير موجودة');
   if (!channel.on_demand) {
@@ -173,7 +174,7 @@ export async function kickOnDemandStream(channelId) {
     return channel;
   }
 
-  touchOnDemandViewer(channelId);
+  if (fromViewer) touchOnDemandViewer(channelId);
   scheduleOnDemandIdleStop(channelId);
 
   if (channel.status === 'running') return channel;
@@ -284,7 +285,7 @@ export async function recoverOnDemandIfViewersActive(channelId) {
   try {
     const viewerActive = await hasOnDemandViewerPulse(channelId);
     if (!viewerActive && !hasRecentLocalActivity(channelId)) return;
-    await kickOnDemandStream(channelId);
+    await kickOnDemandStream(channelId, { fromViewer: false });
   } catch (err) {
     log.warn({ channelId, err: err.message }, 'On-demand auto-recover failed');
   }

@@ -1217,6 +1217,26 @@ export async function stopStream(channelId, options = {}) {
 
 
 
+/** تصفير قناة «عند الطلب» ماتت أو تجمّدت: تنتهي عمليتها وتُحذف مخرجاتها، فلا يُخدَم بث قديم مكرر */
+export async function resetOnDemandStream(channelId, reason) {
+  const channel = await channelService.getChannelById(channelId);
+  if (!channel?.on_demand) return false;
+
+  const proc = activeProcesses.get(channelId);
+  if (proc) {
+    proc.removeAllListeners('exit');
+    proc.removeAllListeners('error');
+    killProcessTree(proc.pid);
+    activeProcesses.delete(channelId);
+    await stopBandwidthTracking(channelId);
+  }
+
+  await channelService.updateChannelStatus(channelId, 'stopped', { pid: null, last_error: null });
+  await clearChannelMediaOutput(channel);
+  await channelService.logStreamEvent(channelId, 'warn', reason);
+  return true;
+}
+
 export async function recoverStaleStream(channelId) {
 
   const channel = await channelService.getChannelById(channelId);

@@ -2,6 +2,7 @@ import * as channelService from './channel.service.js';
 import {
   getActiveStreams,
   scheduleAutoRestart,
+  resetOnDemandStream,
   wasManuallyStopped,
 } from './stream.service.js';
 import { checkProcessAlive } from '../utils/process.js';
@@ -9,6 +10,7 @@ import { probeHlsManifest } from '../utils/metrics.js';
 import { createChildLogger } from '../utils/logger.js';
 import { purgeStoppedHlsLeftovers } from '../utils/hls-leftovers.js';
 import { config } from '../config/index.js';
+import { onDemandVerdict } from '../utils/on-demand-verdict.js';
 
 const log = createChildLogger('stream-watchdog');
 
@@ -54,20 +56,31 @@ export async function runStreamWatchdog() {
 
     if (channel.status !== 'running') continue;
 
+    if (channel.on_demand) {
+      // رقم العملية المحفوظ قد يعود لعملية أخرى بعد إعادة تشغيل الحاوية، فالمرجع هو ما يملكه هذا العامل
+      const verdict = onDemandVerdict({
+        processAlive: !!activeMap.get(channel.id)?.alive,
+        hlsAlive: channel.output_format !== 'hls' || (await probeHlsManifest(channel.id, STALE_HLS_MS)).alive,
+        statusAgeMs: Date.now() - new Date(channel.updated_at).getTime(),
+      });
+      if (verdict === 'ok' || wasManuallyStopped(channel.id)) continue;
+      const watched = await hasOnDemandViewerPulse(channel.id);
+      log.warn({ channelId: channel.id, verdict, watched }, 'On-demand channel frozen — resetting');
+      await resetOnDemandStream(channel.id, verdict === 'dead' ? 'FFmpeg process missing — reset' : 'HLS output stale — reset');
+      results.reset += 1;
+      if (watched) {
+        await recoverOnDemandIfViewersActive(channel.id);
+        results.kicked += 1;
+      }
+      continue;
+    }
+
     const alive = processAlive(channel, activeMap);
 
     if (!alive) {
       if (wasManuallyStopped(channel.id)) continue;
 
-      if (channel.on_demand) {
-        if (await hasOnDemandViewerPulse(channel.id)) {
-          await recoverOnDemandIfViewersActive(channel.id);
-          results.kicked += 1;
-        } else {
-          await channelService.updateChannelStatus(channel.id, 'stopped', { pid: null, last_error: null });
-          results.reset += 1;
-        }
-      } else if (channel.auto_restart) {
+      if (channel.auto_restart) {
         await channelService.updateChannelStatus(channel.id, 'error', {
           pid: null,
           last_error: 'FFmpeg process missing',
@@ -85,7 +98,7 @@ export async function runStreamWatchdog() {
       continue;
     }
 
-    if (channel.output_format === 'hls' && !channel.on_demand) {
+    if (channel.output_format === 'hls') {
       const hls = await probeHlsManifest(channel.id, STALE_HLS_MS);
       if (!hls.alive) {
         const { recoverStaleStream } = await import('./stream.service.js');
@@ -108,7 +121,7 @@ export async function runStreamWatchdog() {
       continue;
     }
     try {
-      await kickOnDemandStream(channel.id);
+      await kickOnDemandStream(channel.id, { fromViewer: false });
       results.kicked += 1;
     } catch (err) {
       log.warn({ channelId: channel.id, err: err.message }, 'Watchdog on-demand kick failed');
