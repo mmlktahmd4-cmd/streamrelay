@@ -7,6 +7,8 @@ import {
 import { checkProcessAlive } from '../utils/process.js';
 import { probeHlsManifest } from '../utils/metrics.js';
 import { createChildLogger } from '../utils/logger.js';
+import { purgeStoppedHlsLeftovers } from '../utils/hls-leftovers.js';
+import { config } from '../config/index.js';
 
 const log = createChildLogger('stream-watchdog');
 
@@ -28,7 +30,7 @@ export async function runStreamWatchdog() {
 
   const liveChannels = await channelService.getRunningChannels();
   const activeMap = new Map(getActiveStreams().map((s) => [s.channelId, s]));
-  const results = { recovered: 0, reset: 0, kicked: 0, checked: 0 };
+  const results = { recovered: 0, reset: 0, kicked: 0, checked: 0, purged: 0 };
   const channels = liveChannels;
 
   for (const channel of channels) {
@@ -98,9 +100,13 @@ export async function runStreamWatchdog() {
     `SELECT * FROM channels
      WHERE is_active = true AND on_demand = true AND status = 'stopped'`
   );
+  const idleLeftovers = [];
   for (const channel of stoppedOnDemand.rows) {
     if (!(await isChannelAssignedToLocalWorker(channel))) continue;
-    if (!(await hasOnDemandViewerPulse(channel.id))) continue;
+    if (!(await hasOnDemandViewerPulse(channel.id))) {
+      idleLeftovers.push(channel);
+      continue;
+    }
     try {
       await kickOnDemandStream(channel.id);
       results.kicked += 1;
@@ -109,7 +115,12 @@ export async function runStreamWatchdog() {
     }
   }
 
-  if (results.recovered || results.reset || results.kicked) {
+  // قائمة قديمة باقية لقناة متوقفة يخدمها nginx من القرص: المشاهد يرى بثاً مجمّداً ولا يصل طلبه للـAPI ليشغّلها
+  if (idleLeftovers.length) {
+    results.purged = await purgeStoppedHlsLeftovers(idleLeftovers, config.streaming.hlsDir);
+  }
+
+  if (results.recovered || results.reset || results.kicked || results.purged) {
     log.info(results, 'Stream watchdog actions');
   }
 

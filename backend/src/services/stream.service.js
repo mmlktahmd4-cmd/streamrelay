@@ -759,7 +759,7 @@ export async function startStream(channelId, options = {}) {
   const sourceForProbe = String(options.sourceOverride || channel.source_url || '').trim();
   // مصدر HLS من لوحة رئيسية قد يردّ 503 «جارٍ التشغيل» (قناة «عند الطلب» هناك) — ننتظره بدل أن يفشل FFmpeg
   if (sourceForProbe.toLowerCase().includes('.m3u8')) {
-    const warm = await waitWhileSourceStarting(sourceForProbe);
+    const warm = await waitWhileSourceStarting(sourceForProbe, { timeoutMs: 45000 });
     if (warm.waitedMs > 0) {
       log.info({ channelId, waitedMs: warm.waitedMs, status: warm.status }, 'Waited for HLS source to finish starting');
     }
@@ -1156,7 +1156,9 @@ export async function stopStream(channelId, options = {}) {
 
 
 
-  const skipPurge = forDelete || options.reason === 'on_demand_idle';
+  // الإيقاف لغياب المشاهدين يحذف المخرجات أيضاً: لو بقيت index.m3u8 لخدمها nginx من القرص لأول مشاهد
+  // (بث قديم مجمّد) ولم يصل طلبه للـAPI ليرد 503 ويشغّل القناة.
+  const skipPurge = forDelete;
 
   const proc = activeProcesses.get(channelId);
 
