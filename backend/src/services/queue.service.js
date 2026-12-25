@@ -1,3 +1,4 @@
+import { startRetryDelayMs, DEFER_ERR } from '../utils/start-backoff.js';
 import Bull from 'bull';
 import { config } from '../config/index.js';
 import { buildStreamJobPayload, bindChannelToServer, getServerById } from './server.service.js';
@@ -9,7 +10,6 @@ const log = createChildLogger('queue');
 let streamQueue = null;
 let processorsRegistered = false;
 
-const DEFER_ERR = 'DEFERRED_TO_TARGET_SERVER';
 const UUID_RE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function sleep(ms) {
@@ -76,6 +76,7 @@ export function getQueue() {
         lockRenewTime: 30000,
         stalledInterval: 60000,
         maxStalledCount: 3,
+        backoffStrategies: { start: startRetryDelayMs },
       },
     });
 
@@ -248,7 +249,7 @@ export async function enqueueStreamJob(name, channelId, queueOpts = {}, extraDat
     removeOnComplete: true,
     removeOnFail: 50,
     attempts: 30,
-    backoff: { type: 'fixed', delay: 2500 },
+    backoff: { type: 'start' },
     jobId: stableJobId,
     ...restOpts,
   });
@@ -273,7 +274,7 @@ export async function runStreamJob(name, channelId, extraData = {}, timeoutMs = 
     removeOnFail: 50,
     timeout: timeoutMs,
     attempts: 30,
-    backoff: { type: 'fixed', delay: 2500 },
+    backoff: { type: 'start' },
   });
 
   if (name === 'purge-channel-media') {
